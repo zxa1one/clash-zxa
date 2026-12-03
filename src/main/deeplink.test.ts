@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { findDeepLink, handleDeepLink } from './deeplink'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { findDeepLink, handleDeepLink, setDefaultSubscriptionLinkHandler } from './deeplink'
+const protocolClient = vi.hoisted(() => ({
+  isPackaged: true,
+  isDefaultProtocolClient: vi.fn(),
+  setAsDefaultProtocolClient: vi.fn()
+}))
 const notificationShow = vi.fn()
 const addProfileItem = vi.fn()
 const installRemotePlugin = vi.fn()
@@ -7,6 +12,7 @@ const loginPlugin = vi.fn()
 const safeShowErrorBox = vi.fn()
 
 vi.mock('electron', () => ({
+  app: protocolClient,
   Notification: class {
     show(): void {
       notificationShow()
@@ -47,6 +53,58 @@ describe('findDeepLink', () => {
   it('ignores unrelated arguments', () => {
     expect(findDeepLink(['app', '--flag'])).toBeUndefined()
   })
+})
+
+describe('setDefaultSubscriptionLinkHandler', () => {
+  beforeEach(() => {
+    vi.stubGlobal('process', { ...process, platform: 'darwin' })
+    protocolClient.isPackaged = true
+    protocolClient.isDefaultProtocolClient.mockReset().mockReturnValue(false)
+    protocolClient.setAsDefaultProtocolClient.mockReset().mockReturnValue(true)
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('sets both standard protocols, skipping any already handled by the app', async () => {
+    protocolClient.isDefaultProtocolClient.mockImplementation((scheme) => scheme === 'clash')
+    await setDefaultSubscriptionLinkHandler()
+    expect(protocolClient.isDefaultProtocolClient.mock.calls).toEqual([['clash'], ['mihomo']])
+    expect(protocolClient.setAsDefaultProtocolClient.mock.calls).toEqual([['mihomo']])
+  })
+
+  it('reports a registration failure after trying both standard protocols', async () => {
+    protocolClient.setAsDefaultProtocolClient.mockReturnValueOnce(false)
+    await expect(setDefaultSubscriptionLinkHandler()).rejects.toThrow(
+      'settings.subscriptionLinks.failed'
+    )
+    expect(protocolClient.setAsDefaultProtocolClient.mock.calls).toEqual([['clash'], ['mihomo']])
+  })
+
+  it('requires the installed macOS app', async () => {
+    protocolClient.isPackaged = false
+    await expect(setDefaultSubscriptionLinkHandler()).rejects.toThrow(
+      'settings.subscriptionLinks.packagedOnly'
+    )
+    expect(protocolClient.setAsDefaultProtocolClient).not.toHaveBeenCalled()
+  })
+})
+
+describe('install-config deep link', () => {
+  it.each(['clash', 'mihomo', 'clash-zxa', 'mihomo-zxa'])(
+    'imports an encoded subscription URL with the %s protocol',
+    async (scheme) => {
+      const profileUrl = 'https://provider.example/subscription?plan=test&value=example'
+      await handleDeepLink(
+        `${scheme}://install-config?url=${encodeURIComponent(profileUrl)}&name=Example`
+      )
+      expect(addProfileItem).toHaveBeenCalledWith({
+        type: 'remote',
+        name: 'Example',
+        url: profileUrl
+      })
+      expect(notificationShow).toHaveBeenCalledOnce()
+    }
+  )
 })
 
 describe('install-plugin deep link', () => {

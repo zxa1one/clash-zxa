@@ -1,9 +1,21 @@
-import { Notification } from 'electron'
+import { app, Notification } from 'electron'
 import i18next from 'i18next'
 import { addProfileItem } from './config'
 import { installRemotePlugin, loginPlugin } from './resolve/plugin'
 import { mainWindow } from './window'
 import { safeShowErrorBox } from './utils/init'
+
+export async function setDefaultSubscriptionLinkHandler(): Promise<void> {
+  if (process.platform !== 'darwin' || !app.isPackaged) {
+    throw new Error(i18next.t('settings.subscriptionLinks.packagedOnly'))
+  }
+  const failed = ['clash', 'mihomo'].filter(
+    (scheme) => !app.isDefaultProtocolClient(scheme) && !app.setAsDefaultProtocolClient(scheme)
+  )
+  if (failed.length) {
+    throw new Error(i18next.t('settings.subscriptionLinks.failed', { schemes: failed.join(', ') }))
+  }
+}
 
 export function findDeepLink(args: string[]): string | undefined {
   return args.find((arg) => {

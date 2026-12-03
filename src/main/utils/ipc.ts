@@ -167,6 +167,7 @@ import {
   refreshLocalSource,
   removeLocalSource
 } from '../local/service'
+import { setDefaultSubscriptionLinkHandler } from '../deeplink'
 import { getImageDataURL } from './image'
 import { get as httpGet } from './chromeRequest'
 import { getAppInfo } from './app-info'
@@ -433,6 +434,7 @@ const asyncHandlers: Record<string, AsyncFn> = {
   readImageFileDataURL,
   getAppInfo,
   changeLanguage,
+  setDefaultSubscriptionLinkHandler,
   setTitleBarOverlay,
   registerShortcut
 }

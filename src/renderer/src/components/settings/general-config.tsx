@@ -27,6 +27,7 @@ import {
   relaunchApp,
   readImageFileDataURL,
   resolveThemes,
+  setDefaultSubscriptionLinkHandler,
   showFloatingWindow,
   showTrayIcon,
   startMonitor,
@@ -318,6 +319,24 @@ const GeneralConfig: React.FC = () => {
             }}
           />
         </SettingItem>
+        {platform === 'darwin' && (
+          <SettingItem title={t('settings.subscriptionLinks.title')} divider>
+            <Button
+              size="sm"
+              variant="flat"
+              onPress={async () => {
+                try {
+                  await setDefaultSubscriptionLinkHandler()
+                  toast.success(t('settings.subscriptionLinks.success'))
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : String(error))
+                }
+              }}
+            >
+              {t('settings.subscriptionLinks.setDefault')}
+            </Button>
+          </SettingItem>
+        )}
         <SettingItem title={t('settings.autoUpdateProfileOnStart')} divider>
           <Switch
             size="sm"

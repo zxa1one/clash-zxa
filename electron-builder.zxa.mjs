@@ -7,10 +7,17 @@ export default {
   ...base,
   appId: 'party.mihomo.zxa',
   productName: 'Clash ZXA',
-  protocols: {
-    name: 'Clash ZXA URI Scheme',
-    schemes: ['clash-zxa', 'mihomo-zxa']
-  },
+  protocols: [
+    {
+      name: 'Clash ZXA URI Scheme',
+      schemes: ['clash-zxa', 'mihomo-zxa']
+    },
+    {
+      name: 'Clash and Mihomo subscription links',
+      role: 'Viewer',
+      schemes: ['clash', 'mihomo']
+    }
+  ],
   fileAssociations: base.fileAssociations.map((association) => ({
     ...association,
     rank: 'Alternate'

@@ -192,7 +192,8 @@ const validInvokeChannels = [
   'measureLatency',
   'getImageDataURL',
   'getAppInfo',
-  'changeLanguage'
+  'changeLanguage',
+  'setDefaultSubscriptionLinkHandler'
 ] as const
 
 // 允许的 on/removeListener channels 白名单

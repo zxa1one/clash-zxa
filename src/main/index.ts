@@ -220,7 +220,9 @@ app.on('second-instance', (_event, commandline) => {
   else showMainWindow()
 })
 
-app.on('open-url', (_event, url) => {
+app.on('open-url', (event, url) => {
+  if (!findDeepLink([url])) return
+  event.preventDefault()
   queueLaunchTarget({ type: 'deep-link', value: url })
 })
 
@@ -405,11 +407,6 @@ app
         }
       }
     }
-    launchTargetsReady = true
-    const queuedLaunchTargets = pendingLaunchTargets
-    pendingLaunchTargets = []
-    queuedLaunchTargets.forEach(queueLaunchTarget)
-
     void startupSafetyPromise
       .then(async (canContinue) => {
         if (canContinue) await startSubStoreServices()
@@ -437,7 +434,15 @@ app
 
     await Promise.all(uiTasks)
     void runtimeInitPromise
-    await Promise.all([coreStartPromise, monitorPromise])
+    await coreStartPromise
+
+    // The first subscription can restart Mihomo, so wait until startup allows core operations.
+    launchTargetsReady = true
+    const queuedLaunchTargets = pendingLaunchTargets
+    pendingLaunchTargets = []
+    queuedLaunchTargets.forEach(queueLaunchTarget)
+
+    await monitorPromise
 
     if (coreStarted) {
       mainWindow?.webContents.send('core-started')

@@ -259,6 +259,7 @@ interface IpcApi {
   updatePluginProfile: (id: string, force?: boolean) => Promise<void>
   patchPluginItem: (id: string, patch: Partial<IPluginItem>) => Promise<void>
   // Misc
+  setDefaultSubscriptionLinkHandler: () => Promise<void>
   getGistUrl: () => Promise<string>
   generateGistAgeKeyPair: () => Promise<{ secretKey: string; recipient: string }>
   exportGistAgeSecretKey: () => Promise<boolean>
@@ -455,6 +456,7 @@ export const {
   updatePluginProfile,
   patchPluginItem,
   // Misc
+  setDefaultSubscriptionLinkHandler,
   getGistUrl,
   generateGistAgeKeyPair,
   exportGistAgeSecretKey,
