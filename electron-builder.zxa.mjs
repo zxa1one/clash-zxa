@@ -24,6 +24,7 @@ export default {
   })),
   mac: {
     ...base.mac,
+    icon: 'build/clash-zxa-icon.svg',
     artifactName: 'clash-zxa-macos-${version}-${arch}.${ext}',
     minimumSystemVersion: '12.0',
     identity: '-',
