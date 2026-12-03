@@ -49,12 +49,11 @@ interface Props {
   item: IProfileItem
   mode?: 'edit' | 'import'
   updateProfileItem?: (item: IProfileItem) => Promise<void>
-  addProfileItem?: (item: IProfileItem) => Promise<void>
   onImported?: (item: IProfileItem) => void
   onClose: () => void
 }
 const EditInfoModal: React.FC<Props> = (props) => {
-  const { item, mode = 'edit', updateProfileItem, addProfileItem, onImported, onClose } = props
+  const { item, mode = 'edit', updateProfileItem, onImported, onClose } = props
   const { mutateProfileConfig } = useProfileConfig()
   const { mutate } = useSWRConfig()
   const [localOptions, setLocalOptions] = useState<LocalSubscriptionOptions>({
@@ -62,7 +61,8 @@ const EditInfoModal: React.FC<Props> = (props) => {
   })
   const [localGroupNames, setLocalGroupNames] = useState<string[]>([])
   const [sourceGroupsLoaded, setSourceGroupsLoaded] = useState(false)
-  const [isSourceProfile, setIsSourceProfile] = useState(mode === 'import')
+  const [isSourceProfile, setIsSourceProfile] = useState(false)
+  const [importFullProfile, setImportFullProfile] = useState(true)
   const [providerHeaders, setProviderHeaders] = useState<HeaderRow[]>([])
   const [outbounds, setOutbounds] = useState<string[]>(['DIRECT'])
   const [optionsLoaded, setOptionsLoaded] = useState(false)
@@ -73,10 +73,11 @@ const EditInfoModal: React.FC<Props> = (props) => {
     ...item
   })
   const isImportMode = mode === 'import'
-  const asSource = isImportMode || isSourceProfile
-  const inputWidth = asSource
-    ? 'w-[65%] min-w-0'
-    : 'w-[400px] md:w-[400px] lg:w-[600px] xl:w-[800px]'
+  const asSource = isImportMode ? !importFullProfile : isSourceProfile
+  const inputWidth =
+    asSource || isImportMode
+      ? 'w-[65%] min-w-0'
+      : 'w-[400px] md:w-[400px] lg:w-[600px] xl:w-[800px]'
   const { t } = useTranslation()
   useEffect(() => {
     const url = values.url?.trim()
@@ -138,7 +139,9 @@ const EditInfoModal: React.FC<Props> = (props) => {
     getLocalConfig()
       .then((state) => {
         if (!active) return
-        const providers = parse(state.draft.modules['proxy-providers'])
+        const providers = item.standalone
+          ? undefined
+          : parse(state.draft.modules['proxy-providers'])
         const providerEntries: [string, Record<string, unknown>][] =
           providers && typeof providers === 'object' && !Array.isArray(providers)
             ? Object.entries(providers).filter(
@@ -152,7 +155,7 @@ const EditInfoModal: React.FC<Props> = (props) => {
             (value && typeof value === 'object' && value.url === item.url && Boolean(item.url))
         )
         const prefix = `[${item.name}] `
-        const localProxies = parse(state.draft.modules.proxies)
+        const localProxies = item.standalone ? undefined : parse(state.draft.modules.proxies)
         const nodeSource = Array.isArray(localProxies)
           ? localProxies.filter(
               (node): node is Record<string, unknown> =>
@@ -163,7 +166,9 @@ const EditInfoModal: React.FC<Props> = (props) => {
                 node.name.startsWith(prefix)
             )
           : []
-        const linkedSource = state.draft.sources.find((source) => source.profileId === item.id)
+        const linkedSource = [...state.draft.sources, ...state.published.sources].find(
+          (source) => source.profileId === item.id
+        )
         const source =
           linkedSource ||
           (providerEntry
@@ -277,7 +282,7 @@ const EditInfoModal: React.FC<Props> = (props) => {
     return () => {
       active = false
     }
-  }, [isImportMode, item.id, item.name, item.url])
+  }, [isImportMode, item.id, item.name, item.standalone, item.url])
   useEffect(() => {
     if (!asSource) return
     let active = true
@@ -343,8 +348,8 @@ const EditInfoModal: React.FC<Props> = (props) => {
         }
         await mutate('getLocalConfig')
       } else if (isImportMode) {
-        if (!addProfileItem) throw new Error('Missing profile import handler')
-        await addProfileItem(updatedItem)
+        const imported = await importProfile({ ...updatedItem, standalone: true })
+        onImported?.(imported)
       } else {
         if (!updateProfileItem) throw new Error('Missing profile update handler')
         await updateProfileItem(updatedItem)
@@ -356,7 +361,10 @@ const EditInfoModal: React.FC<Props> = (props) => {
     } catch (e) {
       toast.error(String(e))
     } finally {
-      if (asSource) mutateProfileConfig()
+      if (asSource || isImportMode) {
+        mutateProfileConfig()
+        window.electron.ipcRenderer.send('updateTrayMenu')
+      }
       setSaving(false)
     }
   }
@@ -425,14 +433,16 @@ const EditInfoModal: React.FC<Props> = (props) => {
           <Tabs
             size="sm"
             aria-label={t('profiles.editInfo.source.title')}
-            selectedKey={localOptions.mode}
+            selectedKey={isImportMode && importFullProfile ? 'full' : localOptions.mode}
             onSelectionChange={(key) => {
-              setLocalOptions({
-                ...localOptions,
-                mode: key as LocalSubscriptionOptions['mode']
-              })
+              if (key === 'full') setImportFullProfile(true)
+              if (key === 'group' || key === 'nodes') {
+                setImportFullProfile(false)
+                setLocalOptions({ ...localOptions, mode: key })
+              }
             }}
           >
+            {isImportMode && <Tab key="full" title={t('profiles.editInfo.source.full')} />}
             <Tab key="group" title={t('profiles.editInfo.source.group')} />
             <Tab key="nodes" title={t('profiles.editInfo.source.nodes')} />
           </Tabs>
@@ -716,9 +726,10 @@ const EditInfoModal: React.FC<Props> = (props) => {
       size="5xl"
       classNames={{
         backdrop: 'top-[48px]',
-        base: asSource
-          ? 'w-[min(720px,calc(100vw-32px))] max-h-[min(680px,calc(100dvh-96px))]'
-          : 'w-[600px] md:w-[600px] lg:w-[800px] xl:w-[1024px]'
+        base:
+          asSource || isImportMode
+            ? 'w-[min(720px,calc(100vw-32px))] max-h-[min(680px,calc(100dvh-96px))]'
+            : 'w-[600px] md:w-[600px] lg:w-[800px] xl:w-[1024px]'
       }}
       hideCloseButton
       isOpen={true}

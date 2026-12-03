@@ -471,6 +471,13 @@ async function migration(): Promise<void> {
 }
 
 function initDeeplink(): void {
+  if (process.platform === 'darwin') {
+    if (app.isPackaged) {
+      app.setAsDefaultProtocolClient('clash-zxa')
+      app.setAsDefaultProtocolClient('mihomo-zxa')
+    }
+    return
+  }
   if (process.defaultApp) {
     if (process.argv.length >= 2) {
       app.setAsDefaultProtocolClient('clash', process.execPath, [path.resolve(process.argv[1])])

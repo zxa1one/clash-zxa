@@ -13,24 +13,6 @@ const appName = 'mihomo-party'
 // 1.8.2 及更早版本的开机任务不直接启动应用，而是让数据目录里的 mihomo-party-run.exe 去启动当时的 exe。
 // exe 改名或换了安装位置后，这个程序找不到文件，就会在每次开机时弹出 "file does not exist"。
 const legacyRunnerName = 'mihomo-party-run.exe'
-// 1.x 通过 AppleScript 往 System Events 写登录项，这些旧条目不受 Service Management 管理，
-// 升级后必须单独清理，否则会与新登录项同时生效导致开机启动两次。
-const darwinLegacyLoginItemNames = ['Clash Party', 'Mihomo Party']
-
-// 旧登录项清理属于尽力而为：条目不存在、或系统未授予自动化权限时都直接忽略。
-async function removeDarwinLegacyLoginItems(): Promise<void> {
-  const names = [
-    ...new Set([path.basename(exePath().split('.app')[0]), ...darwinLegacyLoginItemNames])
-  ]
-  const condition = names.map((name) => `name is ${JSON.stringify(name)}`).join(' or ')
-  const script = `tell application "System Events" to delete (every login item where ${condition})`
-  try {
-    await promisify(execFile)('/usr/bin/osascript', ['-e', script])
-  } catch (error) {
-    await managerLogger.info('No legacy macOS login item removed', error)
-  }
-}
-
 function getTaskXml(asAdmin: boolean): string {
   const runLevel = asAdmin ? 'HighestAvailable' : 'LeastPrivilege'
   return `<?xml version="1.0" encoding="UTF-16"?>
@@ -213,7 +195,6 @@ export async function enableAutoRun(): Promise<void> {
     }
   }
   if (process.platform === 'darwin') {
-    await removeDarwinLegacyLoginItems()
     app.setLoginItemSettings({ openAtLogin: true })
     const { openAtLogin, status } = app.getLoginItemSettings()
     if (!openAtLogin) {
@@ -274,7 +255,6 @@ export async function disableAutoRun(): Promise<void> {
   }
   if (process.platform === 'darwin') {
     app.setLoginItemSettings({ openAtLogin: false })
-    await removeDarwinLegacyLoginItems()
   }
   if (process.platform === 'linux') {
     const desktopFilePath = path.join(homeDir, '.config', 'autostart', `${appName}.desktop`)

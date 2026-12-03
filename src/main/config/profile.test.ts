@@ -6,11 +6,13 @@ import { addProfileUpdater } from '../core/profileUpdater'
 import { getOverrideConfig, updateOverrideConfig } from './override'
 import {
   addProfileItem,
+  changeCurrentProfile,
   createProfile,
   getProfileImportInfo,
   getProfileConfig,
   getProfileItem,
   removeProfileItem,
+  setProfileConfig,
   updateProfileConfig,
   updateProfileItem,
   upsertPluginProfile,
@@ -39,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   generateProfile: vi.fn(),
   hotReload: vi.fn(),
   restartCore: vi.fn(),
+  useHotReloadProfile: false,
   yamlMaxAliasCount: 100
 }))
 
@@ -120,6 +123,7 @@ vi.mock('./app', () => ({
       core: 'mihomo',
       subscriptionTimeout: 30000,
       userAgent: 'mihomo.party/v2.0.0 (clash.meta)',
+      useHotReloadProfile: mocks.useHotReloadProfile,
       yamlMaxAliasCount: mocks.yamlMaxAliasCount
     })
 }))
@@ -171,6 +175,7 @@ beforeEach(async () => {
   mocks.generateProfile.mockResolvedValue('remote')
   mocks.checkProfileConfig.mockResolvedValue(undefined)
   mocks.hotReload.mockResolvedValue(undefined)
+  mocks.useHotReloadProfile = false
   mocks.yamlMaxAliasCount = 100
   // the plugin record the schedule is read from at write time
   mocks.getPluginItem.mockResolvedValue({ id: 'pg', interval: 60, autoUpdate: true })
@@ -191,6 +196,57 @@ const globalOverride = (id: string) =>
 
 afterEach(() => {
   rmSync(testDir, { recursive: true, force: true })
+})
+
+describe('changeCurrentProfile', () => {
+  beforeEach(async () => {
+    await updateProfileConfig((config) => {
+      config.items.push({ id: 'candidate', type: 'remote', name: 'Remote' })
+      return config
+    })
+  })
+
+  it('restores the previous profile in the core before applying another queued switch', async () => {
+    const attempted: Array<string | undefined> = []
+    mocks.restartCore.mockImplementation(async () => {
+      attempted.push((await getProfileConfig()).current)
+      if (attempted.length === 1) throw new Error('config rejected')
+    })
+
+    const rejected = expect(changeCurrentProfile('candidate')).rejects.toThrow('config rejected')
+    const queued = changeCurrentProfile('default')
+    await rejected
+    await queued
+
+    expect(attempted).toEqual(['candidate', 'remote', 'default'])
+    expect((await getProfileConfig(true)).current).toBe('default')
+    mocks.restartCore.mockReset()
+  })
+
+  it('falls back to restarting the original profile when a recovery hot reload fails', async () => {
+    mocks.useHotReloadProfile = true
+    mocks.hotReload.mockRejectedValueOnce(new Error('config rejected'))
+    mocks.hotReload.mockRejectedValueOnce(new Error('reload unavailable'))
+
+    await expect(changeCurrentProfile('candidate')).rejects.toThrow('config rejected')
+
+    expect((await getProfileConfig(true)).current).toBe('remote')
+    expect(mocks.hotReload).toHaveBeenCalledTimes(2)
+    expect(mocks.restartCore).toHaveBeenCalledOnce()
+  })
+
+  it('does not apply a missing profile or let a stale card order overwrite the active profile', async () => {
+    const beforeSwitch = await getProfileConfig()
+    await expect(changeCurrentProfile('missing')).rejects.toThrow('profileUnavailable')
+    expect(mocks.restartCore).not.toHaveBeenCalled()
+
+    await changeCurrentProfile('candidate')
+    await setProfileConfig({ ...beforeSwitch, items: beforeSwitch.items.reverse() }, true)
+
+    const afterSwitch = await getProfileConfig(true)
+    expect(afterSwitch.current).toBe('candidate')
+    expect(afterSwitch.items.map((item) => item.id)).toEqual(['candidate', 'remote'])
+  })
 })
 
 describe('remote profile candidate validation', () => {

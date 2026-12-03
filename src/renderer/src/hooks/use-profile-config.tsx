@@ -27,7 +27,7 @@ interface ProfileConfigContextType {
   addProfileItem: (item: Partial<IProfileItem>) => Promise<void>
   updateProfileItem: (item: IProfileItem) => Promise<void>
   removeProfileItem: (id: string) => Promise<void>
-  // 用户在 DNS 提示中取消时返回 false。
+  // 只有内核成功应用配置才返回 true。
   changeCurrentProfile: (id: string) => Promise<boolean>
 }
 
@@ -44,11 +44,9 @@ export const ProfileConfigProvider: React.FC<{ children: ReactNode }> = ({ child
 const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { config, mutate } = useConfig()
   const { t } = useTranslation()
-  const targetProfileId = useRef<string | null>(null)
-  const pendingTask = useRef<Promise<void> | null>(null)
+  const switchQueue = useRef<Promise<unknown>>(Promise.resolve())
   // 切到本地配置前的 DNS 确认，保存弹窗的结果回调。
   const [resolveDnsConfirm, setResolveDnsConfirm] = useState<((ok: boolean) => void) | null>(null)
-  const confirmingDns = useRef(false)
 
   const withErrorHandling = useCallback(
     (action: () => Promise<void>, errorKey: string, updateTray = true) =>
@@ -69,7 +67,7 @@ const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ childr
 
   const setProfileConfig = useCallback(
     (cfg: IProfileConfig) =>
-      withErrorHandling(() => set(cfg), 'common.error.saveProfileConfigFailed')(),
+      withErrorHandling(() => set(cfg, true), 'common.error.saveProfileConfigFailed')(),
     [withErrorHandling]
   )
 
@@ -92,66 +90,39 @@ const ProfileConfigContextWrapper: React.FC<{ children: ReactNode }> = ({ childr
     [withErrorHandling]
   )
 
-  const processChange = useCallback(async () => {
-    if (pendingTask.current) return
-
-    while (targetProfileId.current) {
-      const targetId = targetProfileId.current
-      targetProfileId.current = null
-
-      pendingTask.current = change(targetId)
-      try {
-        await pendingTask.current
-      } catch (e) {
-        const errorMsg = (e as { message?: string })?.message || String(e)
-        if (errorMsg.includes('reply was never sent')) {
-          setTimeout(() => mutate(), 1000)
-        } else {
-          await showError(errorMsg, t('common.error.switchProfileFailed'))
-          mutate()
-        }
-      } finally {
-        pendingTask.current = null
-      }
-    }
-  }, [mutate, t])
-
   const confirmLocalSwitch = useCallback(
     async (id: string): Promise<boolean> => {
       if (!isLocalProfile(config?.items.find((item) => item.id === id))) return true
-      if (confirmingDns.current) return false
-      confirmingDns.current = true
       try {
         if (!(await localSwitchNeedsDnsConfirm(id))) return true
         return await new Promise<boolean>((resolve) => setResolveDnsConfirm(() => resolve))
       } finally {
         setResolveDnsConfirm(null)
-        confirmingDns.current = false
       }
     },
     [config]
   )
 
   const changeCurrentProfile = useCallback(
-    async (id: string) => {
-      if (targetProfileId.current === id) return true
-      if (!(await confirmLocalSwitch(id))) return false
-
-      mutate((prev) => (prev ? { ...prev, current: id } : prev), false)
-      window.electron.ipcRenderer.send('updateTrayMenu')
-
-      targetProfileId.current = id
-      await processChange()
-      return true
+    (id: string) => {
+      const task = switchQueue.current.then(async () => {
+        try {
+          if (!(await confirmLocalSwitch(id))) return false
+          await change(id)
+          return true
+        } catch (error) {
+          await showError(error, t('common.error.switchProfileFailed'))
+          return false
+        } finally {
+          await mutate().catch(() => {})
+          window.electron.ipcRenderer.send('updateTrayMenu')
+        }
+      })
+      switchQueue.current = task.catch(() => {})
+      return task
     },
-    [confirmLocalSwitch, mutate, processChange]
+    [confirmLocalSwitch, mutate, t]
   )
-
-  React.useEffect(() => {
-    return () => {
-      targetProfileId.current = null
-    }
-  }, [])
 
   return (
     <ProfileConfigContext.Provider

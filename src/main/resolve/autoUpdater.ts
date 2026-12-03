@@ -97,6 +97,8 @@ async function getGitHubAssetSha256(
 }
 
 export async function checkUpdate(): Promise<IAppVersion | undefined> {
+  // The upstream macOS updater installs the original app and its shared helper.
+  if (process.platform === 'darwin') return undefined
   const [{ 'mixed-port': mixedPort = DEFAULT_MIHOMO_PORTS.mixed }, { githubProxy = '' }] =
     await Promise.all([getControledMihomoConfig(), getAppConfig()])
   const githubUrl =
@@ -138,6 +140,9 @@ function compareVersions(a: string, b: string): number {
 }
 
 export function downloadAndInstallUpdate(version: string): Promise<void> {
+  if (process.platform === 'darwin') {
+    return Promise.reject(new Error(i18next.t('common.error.autoUpdateNotSupported')))
+  }
   if (updateInstallPromise) return updateInstallPromise
 
   updateInstallPromise = installUpdate(version).catch((error) => {

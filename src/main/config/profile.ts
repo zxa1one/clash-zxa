@@ -114,7 +114,17 @@ export async function getProfileConfig(force = false): Promise<IProfileConfig> {
   return JSON.parse(JSON.stringify(profileConfig))
 }
 
-export async function setProfileConfig(config: IProfileConfig): Promise<void> {
+export async function setProfileConfig(config: IProfileConfig, reorderOnly = false): Promise<void> {
+  if (reorderOnly) {
+    const positions = new Map(config.items.map((item, index) => [item.id, index]))
+    await updateProfileConfig((latest) => {
+      latest.items.sort(
+        (a, b) => (positions.get(a.id) ?? positions.size) - (positions.get(b.id) ?? positions.size)
+      )
+      return latest
+    })
+    return
+  }
   await profileConfigWriteQueue.run(async () => {
     const nextConfig = JSON.parse(JSON.stringify(config)) as IProfileConfig
     await atomicWriteFile(profileConfigPath(), stringify(nextConfig), { encoding: 'utf8' })
@@ -151,47 +161,63 @@ export async function getProfileItem(id: string | undefined): Promise<IProfileIt
   return items.find((item) => item.id === id)
 }
 
-export async function changeCurrentProfile(id: string): Promise<void> {
-  // 使用队列确保 profile 切换串行执行，避免竞态条件
-  let taskError: unknown = null
-  changeProfileQueue = changeProfileQueue
-    .catch(() => {})
-    .then(async () => {
-      const { current } = await getProfileConfig()
-      if (current === id) return
+export function changeCurrentProfile(id: string): Promise<void> {
+  const task = changeProfileQueue.then(async () => {
+    const { current } = await getProfileConfig()
+    if (current === id) return
+    const { useHotReloadProfile = false, hotReloadProfileAutoCloseConnection = false } =
+      await getAppConfig()
 
+    let previous: string | undefined
+    await updateProfileConfig((config) => {
+      if (
+        id !== 'default' &&
+        (!config.items.some((item) => item.id === id) || deletingProfiles.has(id))
+      ) {
+        throw new Error(i18next.t('common.error.profileUnavailable'))
+      }
+      previous = config.current
+      config.current = id
+      return config
+    })
+
+    try {
+      if (useHotReloadProfile) await mihomoHotReloadConfig()
+      else await restartCore()
+    } catch (error) {
       try {
         await updateProfileConfig((config) => {
-          config.current = id
-          return config
-        })
-        const { useHotReloadProfile = false, hotReloadProfileAutoCloseConnection = false } =
-          await getAppConfig()
-        if (useHotReloadProfile) {
-          await mihomoHotReloadConfig()
-          if (hotReloadProfileAutoCloseConnection) {
-            try {
-              await mihomoCloseAllConnections()
-            } catch (error) {
-              profileLogger.warn('Failed to close connections after profile hot reload', error)
-            }
+          if (config.current === id) {
+            config.current =
+              previous === 'default' || config.items.some((item) => item.id === previous)
+                ? previous
+                : undefined
           }
-        } else {
-          await restartCore()
-        }
-      } catch (e) {
-        // 回滚配置
-        await updateProfileConfig((config) => {
-          config.current = current
           return config
         })
-        taskError = e
+        if (useHotReloadProfile) await reloadCurrentProfile()
+        else await restartCore()
+      } catch (restoreError) {
+        await profileLogger.error(
+          'Failed to restore the active profile after a switch',
+          restoreError
+        )
+        await profileLogger.error('Profile switch failed before recovery', error)
+        throw new Error(i18next.t('common.error.profileRecoveryFailed'), { cause: error })
       }
-    })
-  await changeProfileQueue
-  if (taskError) {
-    throw taskError
-  }
+      throw error
+    }
+
+    if (useHotReloadProfile && hotReloadProfileAutoCloseConnection) {
+      try {
+        await mihomoCloseAllConnections()
+      } catch (error) {
+        profileLogger.warn('Failed to close connections after profile hot reload', error)
+      }
+    }
+  })
+  changeProfileQueue = task.catch(() => {})
+  return task
 }
 
 function normalizeCustomHome(value?: string): string | undefined {
@@ -596,6 +622,7 @@ export async function createProfile(item: Partial<IProfileItem>): Promise<IProfi
     id,
     name: item.name || (item.type === 'remote' ? 'Remote File' : 'Local File'),
     type: item.type || 'local',
+    standalone: item.standalone,
     url: item.url,
     home: item.home,
     extra: item.extra,

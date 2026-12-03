@@ -18,7 +18,7 @@ import {
   checkAdminPrivileges,
   initCoreWatcher
 } from './core/manager'
-import { createTray } from './resolve/tray'
+import { createTray, registerMacTrayTrafficUpdates } from './resolve/tray'
 import { init, initBasic, safeShowErrorBox, startSubStoreServices } from './utils/init'
 import { initShortcut } from './resolve/shortcut'
 import { initProfileUpdater } from './core/profileUpdater'
@@ -292,7 +292,11 @@ async function ensureNoHighPrivilegeCore(isAdmin: boolean): Promise<boolean> {
 app
   .whenReady()
   .then(async () => {
-    electronApp.setAppUserModelId('party.mihomo.app')
+    // configureAppPaths sets the startup name that Electron uses to initialize Safe Storage.
+    if (process.platform === 'darwin') app.setName('Clash ZXA')
+    electronApp.setAppUserModelId(
+      process.platform === 'darwin' ? 'party.mihomo.zxa' : 'party.mihomo.app'
+    )
 
     const { appConfig, adminPromise } = await initPromise
     beginCoreInitialization()
@@ -315,6 +319,7 @@ app
     })
 
     registerIpcMainHandlers()
+    registerMacTrayTrafficUpdates()
     void syncMcpServer(appConfig).catch((error) =>
       mainLogger.warn('Failed to start MCP server', error)
     )

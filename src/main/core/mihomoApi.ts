@@ -469,6 +469,10 @@ export const mihomoHotReloadConfig = async (): Promise<void> => {
     return
   }
   mihomoApiLogger.info('hot reload config completed')
+  if (mainWindow && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('groupsUpdated')
+    mainWindow.webContents.send('rulesUpdated')
+  }
   try {
     await syncControlDnsAfterApply(dnsGuard)
   } catch (error) {

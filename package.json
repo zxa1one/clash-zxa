@@ -1,7 +1,7 @@
 {
   "name": "mihomo-party",
   "version": "2.0.5",
-  "description": "Clash Party",
+  "description": "Clash ZXA",
   "type": "module",
   "main": "./out/main/index.js",
   "author": "mihomo-party-org",
@@ -33,8 +33,8 @@
     "postinstall": "pnpm run ensure:electron && electron-builder install-app-deps",
     "build:win": "electron-vite build && electron-builder --publish never --win",
     "build:win:dev": "pnpm run prepare:dev && electron-vite build && electron-builder --publish never --win",
-    "build:mac": "electron-vite build && electron-builder --publish never --mac",
-    "build:mac:dev": "pnpm run prepare:dev && electron-vite build && electron-builder --publish never --mac",
+    "build:mac": "electron-vite build && electron-builder --config electron-builder.zxa.mjs --publish never --mac",
+    "build:mac:dev": "pnpm run prepare:dev && pnpm run build:mac",
     "build:linux": "electron-vite build && electron-builder --publish never --linux",
     "build:linux:dev": "pnpm run prepare:dev && electron-vite build && electron-builder --publish never --linux"
   },

@@ -603,6 +603,7 @@ interface IProfileItem {
   id: string
   type: 'remote' | 'local'
   name: string
+  standalone?: true // Explicit full import. Older profiles may rely on inferred local links.
   url?: string // remote
   file?: string // local
   interval?: number | string

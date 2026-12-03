@@ -59,6 +59,7 @@ import {
 import {
   cleanupSocketFile,
   cleanupWindowsNamedPipes,
+  unixCoreSocketPrefix,
   validateWindowsPipeAccess,
   waitForCoreReady,
   verifyProcessOwner
@@ -492,9 +493,7 @@ export const getMihomoIpcPath = (): string => {
       : `\\\\.\\pipe\\MihomoParty\\mihomo-user-${sessionId}-${processId}`
   }
 
-  const uid = process.getuid?.() || 'unknown'
-  const processId = process.pid
-  return `/tmp/mihomo-party-${uid}-${processId}.sock`
+  return `/tmp/${unixCoreSocketPrefix()}${process.pid}.sock`
 }
 
 // 核心配置接口

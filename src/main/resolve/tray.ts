@@ -2,7 +2,7 @@ import { execFileSync } from 'child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { extname, join } from 'path'
-import { app, ipcMain, Menu, nativeImage, shell, systemPreferences, Tray } from 'electron'
+import { app, dialog, ipcMain, Menu, nativeImage, shell, systemPreferences, Tray } from 'electron'
 import { t } from 'i18next'
 import {
   changeCurrentProfile,
@@ -47,8 +47,7 @@ import { floatingWindow, triggerFloatingWindow } from './floatingWindow'
 
 export let tray: Tray | null = null
 let trayMenu: Menu | null = null
-// macOS 流量显示状态，避免异步读取配置导致的时序问题
-let macTrafficIconEnabled = false
+let macTrafficImage: Electron.NativeImage | undefined
 type TrayIconStatus = 'white' | 'blue' | 'green' | 'red'
 type TrayImage = Electron.NativeImage | string
 type CustomTrayIconKey = keyof ICustomTrayIcons
@@ -318,15 +317,22 @@ export const buildContextMenu = async (): Promise<Menu> => {
           checked: item.id === current,
           click: async (): Promise<void> => {
             if (item.id === current) return
-            if ((await localSwitchNeedsDnsConfirm(item.id)) && !(await confirmLocalSwitchDns())) {
-              // 取消后把单选项复位到当前订阅。
+            try {
+              if ((await localSwitchNeedsDnsConfirm(item.id)) && !(await confirmLocalSwitchDns())) {
+                return
+              }
+              await changeCurrentProfile(item.id)
+            } catch (error) {
+              await dialog.showMessageBox({
+                type: 'error',
+                message: t('common.error.switchProfileFailed'),
+                detail: error instanceof Error ? error.message : String(error)
+              })
+            } finally {
+              mainWindow?.webContents.send('profileConfigUpdated')
               ipcMain.emit('updateTrayMenu')
-              return
+              await updateTrayIcon()
             }
-            await changeCurrentProfile(item.id)
-            mainWindow?.webContents.send('profileConfigUpdated')
-            ipcMain.emit('updateTrayMenu')
-            await updateTrayIcon()
           }
         }
       })
@@ -410,16 +416,27 @@ export const buildContextMenu = async (): Promise<Menu> => {
   return Menu.buildFromTemplate(contextMenu)
 }
 
+export function registerMacTrayTrafficUpdates(): void {
+  if (process.platform !== 'darwin') return
+  ipcMain.on('trayIconUpdate', (_, png: string, enabled: boolean, colored = false) => {
+    const image = enabled ? nativeImage.createFromDataURL(png) : undefined
+    macTrafficImage =
+      image && !image.isEmpty() ? createMultiScaleTrayImage(image, !colored) : undefined
+    void updateTrayIcon().catch((error) => trayLogger.warn('Failed to update tray traffic', error))
+  })
+}
+
 export async function createTray(): Promise<void> {
   const { useDockIcon = true, swapTrayClick = false } = await getAppConfig()
+  if (tray) return
   if (process.platform === 'linux') {
     tray = new Tray(pngIcon)
     trayMenu = await buildContextMenu()
     tray.setContextMenu(trayMenu)
   }
   if (process.platform === 'darwin') {
-    const icon = nativeImage.createFromPath(templateIcon).resize({ height: 16 })
-    icon.setTemplateImage(true)
+    const icon = createMacTrayImage(templateIcon, true) ?? createMacTrayImage(pngIcon, true)
+    if (!icon) throw new Error('Could not load the macOS tray icon')
     tray = new Tray(icon)
   }
   if (process.platform === 'win32') {
@@ -434,24 +451,6 @@ export async function createTray(): Promise<void> {
     if (!useDockIcon) {
       hideDockIcon()
     }
-    // 移除旧监听器防止累积
-    ipcMain.removeAllListeners('trayIconUpdate')
-    ipcMain.on('trayIconUpdate', async (_, png: string, enabled: boolean, colored = false) => {
-      macTrafficIconEnabled = enabled
-      const appConfig = await getAppConfig()
-      const status = await getTrayIconStatus()
-      const customIcon = createCustomTrayImageForStatus(appConfig, status)
-      if (customIcon) {
-        tray?.setImage(customIcon)
-        await updateTrayToolTip(undefined, undefined, true)
-        return
-      }
-      const image = nativeImage.createFromDataURL(png).resize({ height: 16 })
-      // 带状态色的图不能当 template image，否则 macOS 只取 alpha 通道，颜色会被丢掉（#1143）
-      image.setTemplateImage(!colored)
-      tray?.setImage(image)
-      await updateTrayToolTip(undefined, undefined, false)
-    })
     // macOS 默认行为：左键显示窗口，右键显示菜单
     tray?.addListener('click', async () => {
       if (swapTrayClick) {
@@ -665,7 +664,10 @@ function resizeTrayImageForScale(
   return icon.resize({ height: targetHeight, quality: 'best' })
 }
 
-function createMultiScaleTrayImage(icon: Electron.NativeImage): Electron.NativeImage {
+function createMultiScaleTrayImage(
+  icon: Electron.NativeImage,
+  template = process.platform === 'darwin'
+): Electron.NativeImage {
   const trayImage = nativeImage.createEmpty()
 
   for (const scaleFactor of customTrayIconScaleFactors) {
@@ -679,17 +681,19 @@ function createMultiScaleTrayImage(icon: Electron.NativeImage): Electron.NativeI
   }
 
   if (!trayImage.isEmpty()) {
-    if (process.platform === 'darwin') {
-      trayImage.setTemplateImage(true)
-    }
+    if (template) trayImage.setTemplateImage(true)
     return trayImage
   }
 
   const fallback = resizeTrayImageForScale(icon, 1)
-  if (process.platform === 'darwin') {
-    fallback.setTemplateImage(true)
-  }
+  if (template) fallback.setTemplateImage(true)
   return fallback
+}
+
+function createMacTrayImage(iconPath: string, template: boolean): Electron.NativeImage | undefined {
+  const icon = nativeImage.createFromPath(iconPath)
+  if (!icon.isEmpty()) return createMultiScaleTrayImage(icon, template)
+  return undefined
 }
 
 function createMacIconImage(iconPath: string): Electron.NativeImage | null {
@@ -815,19 +819,23 @@ async function updateTrayToolTip(
     status.push(t('tray.tooltip.customIcon'))
   }
 
-  tray.setToolTip(['Clash Party', ...status].join('\n'))
+  tray.setToolTip(['Clash ZXA', ...status].join('\n'))
 }
 
-function setTrayImage(iconPath: string): void {
+function setTrayImage(appConfig: IAppConfig, status: TrayIconStatus): void {
   if (!tray) return
-
+  const iconStatus = appConfig.disableTrayIconColor ? 'white' : status
   if (process.platform === 'darwin') {
-    const icon = nativeImage.createFromPath(iconPath).resize({ height: 16 })
-    tray.setImage(icon)
-  } else if (process.platform === 'win32') {
-    tray.setImage(iconPath)
-  } else if (process.platform === 'linux') {
-    tray.setImage(iconPath)
+    const icon =
+      (appConfig.showTraffic ? macTrafficImage : undefined) ??
+      (iconStatus === 'white'
+        ? undefined
+        : createMacTrayImage(getIconPaths()[iconStatus], false)) ??
+      createMacTrayImage(templateIcon, true) ??
+      createMacTrayImage(pngIcon, true)
+    if (icon) tray.setImage(icon)
+  } else {
+    tray.setImage(getIconPaths()[iconStatus])
   }
 }
 
@@ -835,25 +843,16 @@ export function updateTrayIconImmediate(sysProxyEnabled: boolean, tunEnabled: bo
   if (!tray) return
 
   const status = calculateTrayIconStatus(sysProxyEnabled, tunEnabled)
-  const iconPaths = getIconPaths()
-
   getAppConfig().then(async (appConfig) => {
     if (!tray) return
     try {
-      const { disableTrayIconColor = false } = appConfig
       const customIcon = createCustomTrayImageForStatus(appConfig, status)
       if (customIcon) {
         tray.setImage(customIcon)
         await updateTrayToolTip(sysProxyEnabled, tunEnabled, true)
         return
       }
-      // macOS 流量显示开启时，由 trayIconUpdate 负责图标更新
-      if (process.platform === 'darwin' && macTrafficIconEnabled) {
-        await updateTrayToolTip(sysProxyEnabled, tunEnabled, false)
-        return
-      }
-      const iconPath = disableTrayIconColor ? iconPaths.white : iconPaths[status]
-      setTrayImage(iconPath)
+      setTrayImage(appConfig, status)
       await updateTrayToolTip(sysProxyEnabled, tunEnabled, false)
     } catch {
       // Failed to update tray icon
@@ -865,9 +864,8 @@ export async function updateTrayIcon(): Promise<void> {
   if (!tray) return
 
   const appConfig = await getAppConfig()
-  const { disableTrayIconColor = false } = appConfig
   const status = await getTrayIconStatus()
-  const iconPaths = getIconPaths()
+  if (!tray) return
 
   try {
     const customIcon = createCustomTrayImageForStatus(appConfig, status)
@@ -876,13 +874,7 @@ export async function updateTrayIcon(): Promise<void> {
       await updateTrayToolTip(undefined, undefined, true)
       return
     }
-    // macOS 流量显示开启时，由 trayIconUpdate 负责图标更新
-    if (process.platform === 'darwin' && macTrafficIconEnabled) {
-      await updateTrayToolTip(undefined, undefined, false)
-      return
-    }
-    const iconPath = disableTrayIconColor ? iconPaths.white : iconPaths[status]
-    setTrayImage(iconPath)
+    setTrayImage(appConfig, status)
     await updateTrayToolTip(undefined, undefined, false)
   } catch {
     // Failed to update tray icon

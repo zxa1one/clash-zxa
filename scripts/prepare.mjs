@@ -3,7 +3,8 @@ import AdmZip from 'adm-zip'
 import path from 'path'
 import zlib from 'zlib'
 import { extract } from 'tar'
-import { execSync } from 'child_process'
+import { execFileSync, execSync } from 'child_process'
+import { createHash } from 'crypto'
 
 const cwd = process.cwd()
 const TEMP_DIR = path.join(cwd, 'node_modules/.temp')
@@ -602,5 +603,69 @@ async function runTask() {
   return runTask()
 }
 
-runTask()
-runTask()
+async function prepareOfficialMacArm64Resources() {
+  const installerName = 'clash-party-macos-2.0.5-arm64.pkg'
+  const expectedSha256 = '3c2c595d7ac7c3df295da6c32ab6b970d31d2aa9c746b489daabc2851114d080'
+  const sharedInstaller = process.env.ZXA_UPSTREAM_MAC_PKG
+  const installer = sharedInstaller || path.join(TEMP_DIR, installerName)
+  fs.mkdirSync(TEMP_DIR, { recursive: true })
+  if (!sharedInstaller && !fs.existsSync(installer)) {
+    const download = `${installer}.partial`
+    execFileSync(
+      'curl',
+      [
+        '--fail',
+        '--location',
+        '--retry',
+        '2',
+        '--silent',
+        '--show-error',
+        '--output',
+        download,
+        `https://github.com/mihomo-party-org/clash-party/releases/download/v2.0.5/${installerName}`
+      ],
+      { stdio: 'inherit' }
+    )
+    fs.renameSync(download, installer)
+  }
+
+  const hash = createHash('sha256')
+  for await (const chunk of fs.createReadStream(installer)) hash.update(chunk)
+  if (hash.digest('hex') !== expectedSha256) {
+    if (!sharedInstaller) fs.rmSync(installer)
+    throw new Error(`Unexpected SHA-256 for ${installerName}`)
+  }
+
+  // Reuse the exact v2.0.5 sidecars and resources without running the upstream installer scripts.
+  const staging = fs.mkdtempSync(path.join(TEMP_DIR, 'macos-2.0.5-'))
+  try {
+    const expanded = path.join(staging, 'expanded')
+    execFileSync('/usr/sbin/pkgutil', ['--expand-full', installer, expanded], { stdio: 'inherit' })
+    const resources = path.join(
+      expanded,
+      'party.mihomo.app.pkg',
+      'Payload',
+      'Clash Party.app',
+      'Contents',
+      'Resources'
+    )
+    const extra = path.join(cwd, 'extra')
+    for (const dir of ['files', 'sidecar']) {
+      const source = path.join(resources, dir)
+      const target = path.join(extra, dir)
+      fs.accessSync(source)
+      fs.rmSync(target, { recursive: true, force: true })
+      fs.cpSync(source, target, { recursive: true })
+    }
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true })
+  }
+  await resolveFont()
+  console.log('[INFO]: Verified and extracted official v2.0.5 macOS ARM64 resources')
+}
+
+if (platform === 'darwin' && arch === 'arm64') {
+  await prepareOfficialMacArm64Resources()
+} else {
+  await Promise.all([runTask(), runTask()])
+}

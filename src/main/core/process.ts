@@ -146,16 +146,21 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-export async function cleanupUnixSockets(): Promise<void> {
-  const uid = process.getuid?.() ?? 'user'
+export function unixCoreSocketPrefix(): string {
+  const appPrefix = process.platform === 'darwin' ? 'mihomo-party-zxa' : 'mihomo-party'
+  return `${appPrefix}-${process.getuid?.() ?? 'unknown'}-`
+}
 
-  // Legacy fixed socket paths from older releases. These never contain a PID
-  // and are safe to remove unconditionally if they exist.
-  const legacyPaths = [
-    '/tmp/mihomo-party.sock',
-    '/tmp/mihomo-party-admin.sock',
-    `/tmp/mihomo-party-${uid}.sock`
-  ]
+export async function cleanupUnixSockets(): Promise<void> {
+  // On macOS these fixed paths can still belong to an installed upstream app.
+  const legacyPaths =
+    process.platform === 'darwin'
+      ? []
+      : [
+          '/tmp/mihomo-party.sock',
+          '/tmp/mihomo-party-admin.sock',
+          `/tmp/${unixCoreSocketPrefix().slice(0, -1)}.sock`
+        ]
 
   for (const socketPath of legacyPaths) {
     try {
@@ -168,14 +173,8 @@ export async function cleanupUnixSockets(): Promise<void> {
     }
   }
 
-  // Current getMihomoIpcPath() produces /tmp/mihomo-party-<uid>-<pid>.sock,
-  // where <pid> is the parent Electron main-process PID. Previous versions
-  // never garbage-collected these when the parent exited, so /tmp accumulates
-  // one file per historical session. Sweep them now, but ONLY delete files
-  // whose parent PID is no longer running to avoid nuking a sibling instance
-  // (another Party window from a different user, an admin-elevated session,
-  // etc.) that legitimately owns its own socket.
-  const currentPrefix = `mihomo-party-${uid}-`
+  // The suffix is the parent Electron process's PID. Only clean up after it exits.
+  const currentPrefix = unixCoreSocketPrefix()
   try {
     const entries = await readdir('/tmp')
     for (const name of entries) {

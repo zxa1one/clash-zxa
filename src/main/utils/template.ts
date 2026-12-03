@@ -17,6 +17,11 @@ import {
   DEFAULT_USE_NAMESERVER_POLICY
 } from '../../shared/appConfig'
 
+const defaultPorts =
+  process.platform === 'darwin'
+    ? { ...DEFAULT_MIHOMO_PORTS, mixed: 17890, socks: 17891, http: 17892 }
+    : DEFAULT_MIHOMO_PORTS
+
 export const defaultConfig: IAppConfig = {
   mcpEnabled: false,
   mcpPort: 28765,
@@ -75,11 +80,11 @@ export const defaultConfig: IAppConfig = {
   siderWidth: 250,
   sysProxy: { enable: false, mode: 'manual' },
   triggerMainWindowBehavior: 'show',
-  showMixedPort: DEFAULT_MIHOMO_PORTS.mixed,
+  showMixedPort: defaultPorts.mixed,
   enableMixedPort: true,
-  showSocksPort: DEFAULT_MIHOMO_PORTS.socks,
+  showSocksPort: defaultPorts.socks,
   enableSocksPort: true,
-  showHttpPort: DEFAULT_MIHOMO_PORTS.http,
+  showHttpPort: defaultPorts.http,
   enableHttpPort: true,
   showRedirPort: DEFAULT_MIHOMO_PORTS.redir,
   enableRedirPort: false,
@@ -97,9 +102,9 @@ export const defaultControledMihomoConfig: Partial<IMihomoConfig> = {
   'external-ui-url': 'https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip',
   ipv6: true,
   mode: 'rule',
-  'mixed-port': DEFAULT_MIHOMO_PORTS.mixed,
-  'socks-port': DEFAULT_MIHOMO_PORTS.socks,
-  port: DEFAULT_MIHOMO_PORTS.http,
+  'mixed-port': defaultPorts.mixed,
+  'socks-port': defaultPorts.socks,
+  port: defaultPorts.http,
   'redir-port': DEFAULT_MIHOMO_PORTS.redir,
   'tproxy-port': DEFAULT_MIHOMO_PORTS.tproxy,
   'allow-lan': false,
@@ -114,7 +119,7 @@ export const defaultControledMihomoConfig: Partial<IMihomoConfig> = {
   'skip-auth-prefixes': DEFAULT_MIHOMO_SKIP_AUTH_PREFIXES,
   tun: {
     ...DEFAULT_MIHOMO_TUN_CONFIG,
-    device: getDefaultMihomoTunDevice(process.platform)
+    device: process.platform === 'darwin' ? 'utun1501' : getDefaultMihomoTunDevice(process.platform)
   },
   dns: DEFAULT_MIHOMO_DNS_CONFIG,
   sniffer: DEFAULT_MIHOMO_SNIFFER_CONFIG,

@@ -13,11 +13,13 @@ function portableDataDir(): string {
   return path.join(exeDir(), 'data')
 }
 
-// 本地 Electron.app 使用独立的应用名和数据目录，避免开发时访问正式版的
-// `mihomo-party Safe Storage` Keychain item 或修改正式配置。已打包的 dev 预发行版
-// 仍与正式版共享身份和数据，保持原有滚动升级路径。
 export function configureAppPaths(): void {
-  if (!app.isPackaged) {
+  // Electron Safe Storage also uses the application name for its Keychain item.
+  if (process.platform === 'darwin') {
+    const name = app.isPackaged ? 'Clash Party ZXA Edition' : 'Clash Party ZXA Dev'
+    app.setName(name)
+    app.setPath('userData', path.join(app.getPath('appData'), name))
+  } else if (!app.isPackaged) {
     app.setName('mihomo-party-dev')
     app.setPath('userData', path.join(app.getPath('appData'), 'mihomo-party-dev'))
   }

@@ -70,7 +70,7 @@ interface IpcApi {
   // Profile
   localSwitchNeedsDnsConfirm: (targetId: string) => Promise<boolean>
   getProfileConfig: (force?: boolean) => Promise<IProfileConfig>
-  setProfileConfig: (config: IProfileConfig) => Promise<void>
+  setProfileConfig: (config: IProfileConfig, reorderOnly?: boolean) => Promise<void>
   getCurrentProfileItem: () => Promise<IProfileItem>
   getProfileItem: (id: string | undefined) => Promise<IProfileItem>
   getProfileStr: (id: string) => Promise<string>

@@ -14,6 +14,7 @@ import { resourcesFilesDir } from '../utils/dirs'
 let triggerSysProxyTimer: NodeJS.Timeout | null = null
 let triggerSysProxyQueue: Promise<void> = Promise.resolve()
 let triggerSysProxySequence = 0
+let macSysProxyApplied = false
 const helperSocketPath = '/tmp/mihomo-party-helper.sock'
 const helperPath = '/Library/PrivilegedHelperTools/party.mihomo.helper'
 const helperPlistPath = '/Library/LaunchDaemons/party.mihomo.helper.plist'
@@ -86,12 +87,19 @@ export async function triggerSysProxy(
   }
 
   const operation = triggerSysProxyQueue.then(async () => {
+    // The helper changes system-wide proxy settings, which may belong to another app.
+    if (process.platform === 'darwin' && !enable && !macSysProxyApplied) return
     if (net.isOnline() || options.force) {
       if (enable) {
-        await disableSysProxy(options.helperTimeout)
+        if (process.platform !== 'darwin' || macSysProxyApplied) {
+          await disableSysProxy(options.helperTimeout)
+          macSysProxyApplied = false
+        }
         await enableSysProxy(options.helperTimeout)
+        macSysProxyApplied = process.platform === 'darwin'
       } else {
         await disableSysProxy(options.helperTimeout)
+        macSysProxyApplied = false
       }
       return
     }
@@ -217,22 +225,26 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'"'"'`)}'`
 }
 
-async function startHelperService(forceRepair = false): Promise<void> {
+async function startHelperService(): Promise<void> {
   const sourceHelper = shellQuote(path.join(resourcesFilesDir(), 'party.mihomo.helper'))
   const sourcePlist = shellQuote(path.join(resourcesFilesDir(), 'party.mihomo.helper.plist'))
   const installedHelper = shellQuote(helperPath)
   const installedPlist = shellQuote(helperPlistPath)
   const shell =
-    `if ${forceRepair ? 'true' : 'false'} || [ ! -x ${installedHelper} ] || [ ! -f ${installedPlist} ] || ! /bin/launchctl print ${helperService} >/dev/null 2>&1; then ` +
+    `if /bin/launchctl print ${helperService} >/dev/null 2>&1; then ` +
+    `/bin/launchctl kickstart -k ${helperService}; ` +
+    `elif [ -x ${installedHelper} ] && [ -f ${installedPlist} ]; then ` +
+    `/bin/launchctl enable ${helperService} >/dev/null 2>&1 || true; ` +
+    `/bin/launchctl bootstrap system ${installedPlist}; ` +
+    `else ` +
+    `[ ! -e ${installedHelper} ] && [ ! -e ${installedPlist} ] || exit 1; ` +
     `[ -f ${sourceHelper} ] && [ -f ${sourcePlist} ] || exit 1; ` +
-    `/bin/launchctl bootout ${helperService} >/dev/null 2>&1 || true; ` +
     `/bin/mkdir -p /Library/PrivilegedHelperTools /Library/LaunchDaemons; ` +
     `/bin/rm -f ${shellQuote(helperSocketPath)}; ` +
     `/usr/bin/install -o root -g wheel -m 544 ${sourceHelper} ${installedHelper}; ` +
     `/usr/bin/install -o root -g wheel -m 644 ${sourcePlist} ${installedPlist}; ` +
     `/bin/launchctl enable ${helperService} >/dev/null 2>&1 || true; ` +
-    `/bin/launchctl bootstrap system ${installedPlist}; ` +
-    `else /bin/launchctl kickstart -k ${helperService}; fi`
+    `/bin/launchctl bootstrap system ${installedPlist}; fi`
   const command = `do shell script ${JSON.stringify(shell)} with administrator privileges`
   const execFilePromise = promisify(execFile)
   await execFilePromise('/usr/bin/osascript', ['-e', command])
@@ -281,7 +293,7 @@ async function helperRequest(requestFn: () => Promise<unknown>, maxRetries = 2):
         if (!helperRunning || !helperRegistered || !fs.existsSync(helperPlistPath)) {
           await proxyLogger.info('Helper service unavailable, repairing...')
           try {
-            await startHelperService(!helperRunning)
+            await startHelperService()
             await proxyLogger.info('Helper service started, retrying...')
             continue
           } catch (startError) {

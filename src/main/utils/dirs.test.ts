@@ -56,19 +56,35 @@ beforeEach(() => {
   vi.resetModules()
 })
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('configureAppPaths', () => {
   it('isolates an unpackaged local development app', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'darwin' })
     const { configureAppPaths } = await import('./dirs')
     configureAppPaths()
 
-    expect(setName).toHaveBeenCalledWith('mihomo-party-dev')
-    expect(paths.userData).toBe(path.join(APP_DATA, 'mihomo-party-dev'))
-    expect(paths.sessionData).toBe(path.join(APP_DATA, 'mihomo-party-dev', 'cache'))
+    expect(setName).toHaveBeenCalledWith('Clash Party ZXA Dev')
+    expect(paths.userData).toBe(path.join(APP_DATA, 'Clash Party ZXA Dev'))
+    expect(paths.sessionData).toBe(path.join(APP_DATA, 'Clash Party ZXA Dev', 'cache'))
   })
 
-  it('leaves packaged stable and dev-release builds on production paths', async () => {
+  it('isolates the packaged macOS app from both development and the upstream app', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'darwin' })
+    packaged = true
+    const { configureAppPaths } = await import('./dirs')
+    configureAppPaths()
+
+    expect(setName).toHaveBeenCalledWith('Clash Party ZXA Edition')
+    expect(paths.userData).toBe(path.join(APP_DATA, 'Clash Party ZXA Edition'))
+    expect(paths.sessionData).toBe(path.join(APP_DATA, 'Clash Party ZXA Edition', 'cache'))
+  })
+
+  it('retains the existing paths for other packaged platforms', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
     packaged = true
     const { configureAppPaths } = await import('./dirs')
     configureAppPaths()
@@ -79,11 +95,12 @@ describe('configureAppPaths', () => {
   })
 
   it('keeps portable userData precedence over local development isolation', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'darwin' })
     portable = true
     const { configureAppPaths } = await import('./dirs')
     configureAppPaths()
 
-    expect(setName).toHaveBeenCalledWith('mihomo-party-dev')
+    expect(setName).toHaveBeenCalledWith('Clash Party ZXA Dev')
     expect(paths.userData).toBe(path.join(EXE_DIR, 'data'))
     expect(paths.sessionData).toBe(path.join(EXE_DIR, 'data', 'cache'))
     expect(setPath).toHaveBeenLastCalledWith('sessionData', path.join(EXE_DIR, 'data', 'cache'))
