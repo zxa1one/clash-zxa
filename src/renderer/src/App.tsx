@@ -15,6 +15,7 @@ import { getSectionByPath } from './utils/sections'
 import { PageChromeContext, type PageChrome } from './components/layout/page-chrome'
 import TopNav from './components/layout/top-nav'
 import SectionTabs from './components/layout/section-tabs'
+import TrayTraffic from './components/layout/tray-traffic'
 /** 不同路由对应的页面外框：分区落地页自己画标题，复用页面只保留操作栏 */
 function getPageChrome(pathname: string): PageChrome {
   if (pathname === '/mode' || pathname === '/others') return 'none'
@@ -101,6 +102,7 @@ const App: React.FC = () => {
         style={{ '--app-top-offset': `${topOffset}px` } as CSSProperties}
       >
         <TopNav />
+        <TrayTraffic />
         {section.tabs?.length ? <SectionTabs section={section} /> : null}
         <div className="relative min-h-0 flex-1 overflow-hidden bg-background">
           <div className="mx-auto h-full w-full max-w-[960px]">

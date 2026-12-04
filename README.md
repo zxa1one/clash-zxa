@@ -8,6 +8,10 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 ## 更新记录
 
+### v2.1.3 · 2026-12-04 21:49
+
+- 修复 macOS 菜单栏「在状态栏显示网速」失效（改版移除侧栏后，网速图标渲染逻辑改为常驻组件）
+
 ### v2.1.2 · 2026-12-04 21:36
 
 - 开发模式（`out/main/index.js`）下 Dock 图标也显示小恐龙，本地调试时与正式版一致
