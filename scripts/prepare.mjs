@@ -660,6 +660,9 @@ async function prepareOfficialMacArm64Resources() {
   } finally {
     fs.rmSync(staging, { recursive: true, force: true })
   }
+  if (!fs.existsSync(path.join(cwd, 'extra', 'files', 'party.mihomo.helper'))) {
+    await resolveHelper()
+  }
   await resolveFont()
   console.log('[INFO]: Verified and extracted official v2.0.5 macOS ARM64 resources')
 }

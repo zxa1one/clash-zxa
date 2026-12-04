@@ -4,16 +4,6 @@
 @source '../**/*.{js,ts,jsx,tsx}';
 @source '../../../../node_modules/@heroui/theme/dist/**/*.{js,ts,jsx,tsx}';
 
-@theme {
-  /* 楷书：macOS 用 Kaiti SC / STKaiti，Windows 用 KaiTi，其余回退到衬线字体 */
-  --font-sans:
-    'Kaiti SC', 'STKaiti', 'KaiTi', '楷体', 'Kaiti', 'AR PL UKai CN', 'Noto Serif CJK SC',
-    'Songti SC', ui-serif, serif;
-  --default-font-family:
-    'Kaiti SC', 'STKaiti', 'KaiTi', '楷体', 'Kaiti', 'AR PL UKai CN', 'Noto Serif CJK SC',
-    'Songti SC', ui-serif, serif;
-}
-
 @font-face {
   font-family: 'Noto Color Emoji';
   src: url('./NotoColorEmoji.ttf');

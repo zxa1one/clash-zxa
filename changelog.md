@@ -1,7 +1,13 @@
 # 2.1.4
 
+## 修复
+
+- 恢复 Clash ZXA 的 macOS 安装后权限配置，并为系统代理辅助服务补充应用标识
+- 开启 TUN 时验证内核实际运行权限，需要时申请管理员授权并重启内核
+
 ## 优化
 
+- 主界面改用系统默认无衬线字体
 - Windows / Linux 构建产物统一命名为 `clash-zxa-*`，与 macOS 保持一致
 - `typecheck` 脚本改为直接调用 tsc，避免嵌套 pnpm 导致的卡顿
 - v2.1.1 Release 资产整理为三个：macOS pkg、Windows setup、Linux deb

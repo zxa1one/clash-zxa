@@ -7,14 +7,15 @@
     <key>AssociatedBundleIdentifiers</key>
     <array>
         <string>party.mihomo.app</string>
+        <string>party.mihomo.zxa</string>
     </array>
     <key>KeepAlive</key>
     <true/>
     <key>Program</key>
     <string>/Library/PrivilegedHelperTools/party.mihomo.helper</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/party.mihomo.helper.err</string>
+    <string>/var/log/party.mihomo.helper.err</string>
     <key>StandardOutPath</key>
-    <string>/tmp/party.mihomo.helper.log</string>
+    <string>/var/log/party.mihomo.helper.log</string>
 </dict>
 </plist>

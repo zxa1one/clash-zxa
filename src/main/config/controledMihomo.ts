@@ -100,6 +100,11 @@ export async function getControledMihomoConfig(force = false): Promise<Partial<I
 }
 
 export async function patchControledMihomoConfig(patch: Partial<IMihomoConfig>): Promise<void> {
+  if (process.platform === 'darwin' && patch.tun?.enable === true) {
+    // Restart before acquiring the write lock because core startup can update this config.
+    const { ensureMacTunCoreReady } = await import('../core/manager')
+    await ensureMacTunCoreReady()
+  }
   await controledMihomoWriteQueue.run(async () => {
     const appConfig = await getAppConfig()
     if (await isLocalProfileActive()) {

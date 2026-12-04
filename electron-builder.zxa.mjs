@@ -31,5 +31,5 @@ export default {
     entitlements: 'build/entitlements.mac.plist',
     signIgnore: ['/Contents/Resources/(sidecar/|files/party\\.mihomo\\.helper$)']
   },
-  pkg: { ...base.pkg, scripts: null }
+  pkg: { ...base.pkg, scripts: 'pkg-scripts-zxa' }
 }
