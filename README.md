@@ -8,6 +8,10 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 ## 更新记录
 
+### v2.1.1 · 2026-12-04 20:21
+
+- 应用图标更换为谷歌像素小恐龙（macOS `.icns` / Windows `.ico` / Linux `png`）
+
 ### v2.1.0 · 2026-12-04 20:06
 
 - 主界面重构为顶部五分区导航：代理模式 / 订阅管理 / 网络信息 / 其他 / 设置
