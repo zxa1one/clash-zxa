@@ -385,6 +385,7 @@ jobs:
           npm_config_target_arch: ${{ matrix.arch }}
         run: pnpm prepare --${{ matrix.arch }}
       - name: Import Developer ID application certificate
+        if: github.repository == 'mihomo-party-org/clash-party'
         shell: bash
         env:
           MACOS_CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -433,11 +434,13 @@ jobs:
           chmod +x build/pkg-scripts/postinstall build/pkg-scripts/preinstall
           pnpm build:mac --${{ matrix.arch }}
       - name: Setup temporary installer signing keychain
+        if: github.repository == 'mihomo-party-org/clash-party'
         uses: apple-actions/import-codesign-certs@v6
         with:
           p12-file-base64: ${{ secrets.CSC_INSTALLER_LINK }}
           p12-password: ${{ secrets.CSC_INSTALLER_KEY_PASSWORD }}
       - name: Sign the Apple pkg
+        if: github.repository == 'mihomo-party-org/clash-party'
         run: |
           for pkg_name in $(ls -1 dist/*.pkg); do
             pkg_name=$(ls -1 dist/*.pkg)
@@ -452,6 +455,26 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Verify Clash ZXA installer
+        if: github.repository == 'zxa1one/clash-zxa'
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages=(dist/clash-zxa-macos-*.pkg)
+          test "${#packages[@]}" -eq 1
+          expanded="$RUNNER_TEMP/clash-zxa-pkg"
+          pkgutil --expand-full "${packages[0]}" "$expanded"
+          component="$expanded/party.mihomo.zxa.pkg"
+          resources="$component/Payload/Clash ZXA.app/Contents/Resources"
+          cmp build/pkg-scripts-zxa/postinstall "$component/Scripts/postinstall"
+          test ! -e "$component/Scripts/preinstall"
+          for core in mihomo mihomo-alpha mihomo-smart; do
+            test -x "$resources/sidecar/$core"
+          done
+          plutil -lint "$resources/files/party.mihomo.helper.plist"
+          codesign --verify --strict \
+            -R='anchor apple generic and identifier "party.mihomo" and certificate leaf[subject.OU] = "489PDK5LP3"' \
+            "$resources/files/party.mihomo.helper"
       - name: Generate checksums
         run: pnpm checksum .pkg
       - name: Copy Legacy Artifacts
@@ -487,7 +510,7 @@ jobs:
 
   macos10:
     needs: [cleanup-dev-release]
-    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    if: always() && github.repository != 'zxa1one/clash-zxa' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       matrix:
@@ -646,13 +669,13 @@ jobs:
           GITHUB_EVENT_NAME: workflow_dispatch
         run: node scripts/update-version.mjs
       - name: Telegram Notification
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.repository == 'mihomo-party-org/clash-party' && startsWith(github.ref, 'refs/tags/v')
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           RELEASE_TYPE: release
         run: pnpm telegram
       - name: Telegram Dev Notification
-        if: github.event_name == 'workflow_dispatch'
+        if: github.repository == 'mihomo-party-org/clash-party' && github.event_name == 'workflow_dispatch'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           GITHUB_SHA: ${{ github.sha }}
@@ -687,7 +710,7 @@ jobs:
           - mihomo-party-electron
           - mihomo-party-bin
           - mihomo-party
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'mihomo-party-org/clash-party' && startsWith(github.ref, 'refs/tags/v')
     needs: updater
     runs-on: ubuntu-latest
     steps:
@@ -724,7 +747,7 @@ jobs:
           allow_empty_commits: false
 
   aur-git-updater:
-    if: startsWith(github.ref, 'refs/heads/')
+    if: github.repository == 'mihomo-party-org/clash-party' && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -746,7 +769,7 @@ jobs:
           allow_empty_commits: false
 
   winget:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'mihomo-party-org/clash-party' && startsWith(github.ref, 'refs/tags/v')
     name: Update WinGet Package
     needs: windows
     runs-on: ubuntu-latest
