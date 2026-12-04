@@ -5,3 +5,15 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 [下载 Apple Silicon 安装包](https://github.com/zxa1one/clash-zxa/releases)，适用于 macOS 12 或更高版本。
 
 项目沿用 [GPL-3.0 许可证](LICENSE)。
+
+## 更新记录
+
+### v2.1.0 · 2026-12-04 20:06
+
+- 主界面重构为顶部五分区导航：代理模式 / 订阅管理 / 网络信息 / 其他 / 设置
+- 代理模式页整合系统代理、虚拟网卡开关与规则 / 全局 / 直连出站模式
+- 网络信息页整合代理组、规则与网络（当前 IP、网络拓扑、网络延迟）
+- 其他页汇总连接、日志、用量、DNS 覆写、嗅探、覆写、外部资源、Sub-Store、内核设置
+- 全局字体切换为楷体，主色由蓝色调整为绿色，左上角新增像素小恐龙与主题切换
+- 设置页移除文档 / GitHub / Telegram 外链图标
+- 提交：[`547e457`](https://github.com/zxa1one/clash-zxa/commit/547e457)
