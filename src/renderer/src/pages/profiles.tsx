@@ -393,7 +393,8 @@ const Profiles: React.FC = () => {
                   </Button>
                 </DropdownTrigger>
                 <DropdownMenu
-                  className="max-h-[calc(100vh-200px)] overflow-y-auto"
+                  className="overflow-y-auto"
+                  style={{ maxHeight: 'calc(100vh - 200px - var(--app-top-offset, 0px))' }}
                   onAction={async (key) => {
                     if (key === 'open-substore') {
                       navigate('/substore')

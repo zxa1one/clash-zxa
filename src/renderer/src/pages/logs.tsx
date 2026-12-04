@@ -166,7 +166,7 @@ const Logs: React.FC = () => {
         </div>
         <Divider />
       </div>
-      <div className="h-[calc(100vh-100px)] mt-px">
+      <div className="mt-px" style={{ height: 'calc(100vh - 100px - var(--app-top-offset, 0px))' }}>
         <Virtuoso
           ref={virtuosoRef}
           data={filteredLogs}

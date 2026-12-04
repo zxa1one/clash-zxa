@@ -1067,7 +1067,7 @@ const Proxies: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="h-[calc(100vh-50px)]">
+        <div style={{ height: 'calc(100vh - 50px - var(--app-top-offset, 0px))' }}>
           {/* Reset Virtuoso's measured sizes after toggling unavailable proxy filtering. */}
           <GroupedVirtuoso
             key={appConfig?.hideUnavailableProxies ? 'hide-unavailable' : 'show-unavailable'}

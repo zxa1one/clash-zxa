@@ -18,6 +18,8 @@ const DNSPage = createPreloadablePage(() => import('@renderer/pages/dns'))
 const SnifferPage = createPreloadablePage(() => import('@renderer/pages/sniffer'))
 const SubStorePage = createPreloadablePage(() => import('@renderer/pages/substore'))
 const TrafficPage = createPreloadablePage(() => import('@renderer/pages/traffic'))
+const ModePage = createPreloadablePage(() => import('@renderer/pages/mode'))
+const OthersPage = createPreloadablePage(() => import('@renderer/pages/others'))
 
 export const NetworkPageComponent = NetworkPage.Page
 export const Override = OverridePage.Page
@@ -35,6 +37,8 @@ export const DNS = DNSPage.Page
 export const Sniffer = SnifferPage.Page
 export const SubStore = SubStorePage.Page
 export const Traffic = TrafficPage.Page
+export const Mode = ModePage.Page
+export const Others = OthersPage.Page
 
 // 默认落地页立即预加载，避免首屏等待 chunk 下载。
 void ProxiesPage.preload().catch(() => {})
@@ -54,7 +58,9 @@ const remainingPageLoaders: Array<() => Promise<unknown>> = [
   LogsPage.preload,
   SubStorePage.preload,
   NetworkPage.preload,
-  TrafficPage.preload
+  TrafficPage.preload,
+  ModePage.preload,
+  OthersPage.preload
 ]
 const routePreloadStartDelay = 1000
 const routePreloadInterval = 250

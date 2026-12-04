@@ -246,7 +246,10 @@ const Rules: React.FC = () => {
           </DndContext>
         </>
       ) : (
-        <div className="h-[calc(100vh-100px)] mt-px">
+        <div
+          className="mt-px"
+          style={{ height: 'calc(100vh - 100px - var(--app-top-offset, 0px))' }}
+        >
           <Virtuoso
             data={filteredRules}
             itemContent={(i, rule) => (

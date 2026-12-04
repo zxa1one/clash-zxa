@@ -1,6 +1,4 @@
 import { Navigate } from 'react-router-dom'
-import { useAppConfig } from '@renderer/hooks/use-app-config'
-import { getSiderCardRoute } from '@renderer/utils/sider'
 import {
   Connections,
   DNS,
@@ -10,6 +8,8 @@ import {
   Override,
   Profiles,
   Proxies,
+  Mode,
+  Others,
   Resources,
   Rules,
   Settings,
@@ -22,15 +22,17 @@ import {
 
 export { useDeferredRoutePreload } from './route-pages'
 
-const HomeRedirect: React.FC = () => {
-  const { appConfig } = useAppConfig()
-
-  if (!appConfig) return null
-  const dest = appConfig.rememberSelectedSiderCard ? appConfig.lastSelectedSiderCard : 'proxy'
-  return <Navigate to={getSiderCardRoute(dest)} replace />
-}
+const HomeRedirect: React.FC = () => <Navigate to="/mode" replace />
 
 const routes = [
+  {
+    path: '/mode',
+    element: <Mode />
+  },
+  {
+    path: '/others',
+    element: <Others />
+  },
   {
     path: '/network',
     element: <NetworkPageComponent />

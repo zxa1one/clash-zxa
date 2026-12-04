@@ -674,7 +674,7 @@ const NetworkTopologyCard: React.FC = () => {
         <div
           ref={containerRef}
           className="cursor-grab overflow-auto touch-none active:cursor-grabbing"
-          style={{ maxHeight: 'calc(100vh - 180px)' }}
+          style={{ maxHeight: 'calc(100vh - 180px - var(--app-top-offset, 0px))' }}
           onPointerDown={handleChartPointerDown}
           onPointerMove={handleChartPointerMove}
           onPointerUp={handleChartPointerUp}
