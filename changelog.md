@@ -1,3 +1,9 @@
+# 未发布
+
+## 发布
+
+- 正式发布只上传 Windows x64 安装版、macOS Apple Silicon `.pkg` 和 Linux amd64 `.deb`。源码使用 GitHub 自动生成的归档。
+
 # 2.1.4
 
 ## 修复

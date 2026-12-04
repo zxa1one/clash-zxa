@@ -8,6 +8,10 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 ## 更新记录
 
+### v2.1.4 发布流程更新 · 2026-12-05 01:01（北京时间）
+
+- 后续正式发布只上传 Windows x64 安装版、macOS Apple Silicon `.pkg` 和 Linux amd64 `.deb`。下载源码可使用 GitHub 自动生成的 **Source code (zip)**。
+
 ### v2.1.4 · 2026-12-05 00:32（北京时间）
 
 - 修复 macOS 安装包的 Mihomo 权限配置和系统代理辅助服务注册
