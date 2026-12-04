@@ -8,7 +8,11 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 ## 更新记录
 
-### v2.1.4 · 2026-12-04 22:10
+### v2.1.4 · 2026-12-05 00:32（北京时间）
+
+- 修复 macOS 安装包的 Mihomo 权限配置和系统代理辅助服务注册
+- 开启 TUN 时自动检查内核运行权限，需要时申请管理员授权并重启内核
+- 主界面改用系统默认无衬线字体
 
 - 构建产物命名统一为 `clash-zxa-*`（macOS / Windows / Linux）
 - `typecheck` 脚本改为直接调用 `tsc`，避免嵌套 pnpm

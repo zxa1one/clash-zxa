@@ -104,6 +104,19 @@ export async function checkMihomoCorePermissions(): Promise<boolean> {
   return false
 }
 
+export async function isMacCoreRunningAsRoot(pid: number | undefined): Promise<boolean> {
+  if (pid === undefined) return false
+
+  try {
+    const { stdout } = await execFilePromise('/bin/ps', ['-p', String(pid), '-o', 'uid='], {
+      timeout: 2000
+    })
+    return stdout.trim() === '0'
+  } catch {
+    return false
+  }
+}
+
 export async function checkHighPrivilegeCore(): Promise<boolean> {
   try {
     const { core = 'mihomo' } = await getAppConfig()
@@ -261,8 +274,12 @@ export async function grantTunPermissions(): Promise<void> {
 
   if (process.platform === 'darwin') {
     const escapedPath = shellEscape(corePath)
-    const script = `do shell script "chown root:admin ${escapedPath} && chmod +sx ${escapedPath}" with administrator privileges`
-    await execFilePromise('osascript', ['-e', script])
+    const command = `[ -f ${escapedPath} ] && [ ! -L ${escapedPath} ] && /usr/sbin/chown root:wheel ${escapedPath} && /bin/chmod 4755 ${escapedPath}`
+    const script = `do shell script ${JSON.stringify(command)} with administrator privileges`
+    await execFilePromise('/usr/bin/osascript', ['-e', script])
+    if (!(await isSetuidRoot(corePath))) {
+      throw new Error(i18next.t('tun.error.tunPermissionDenied'))
+    }
   }
 
   if (process.platform === 'linux') {

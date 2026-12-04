@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
-const CORE_DIR = '/Applications/Clash Party.app/Contents/Resources/sidecar'
+const CORE_DIR = '/Applications/Clash ZXA.app/Contents/Resources/sidecar'
 
 const mocks = vi.hoisted(() => ({
   execFile: vi.fn(),
@@ -78,21 +78,23 @@ describe('grantTunPermissions', () => {
 
   it('still asks for permission when the core is not setuid', async () => {
     setPlatform('darwin')
-    mocks.stat.mockResolvedValue({ mode: 0o100755, uid: 0 })
+    mocks.stat
+      .mockResolvedValueOnce({ mode: 0o100755, uid: 0 })
+      .mockResolvedValueOnce({ mode: 0o104755, uid: 0 })
     const { grantTunPermissions } = await import('./permissions')
 
     await grantTunPermissions()
     expect(mocks.execFile).toHaveBeenCalledTimes(1)
-    expect(mocks.execFile.mock.calls[0][0]).toBe('osascript')
+    expect(mocks.execFile.mock.calls[0][0]).toBe('/usr/bin/osascript')
   })
 
-  it('still asks for permission when the core cannot be read', async () => {
+  it('fails when the core remains unreadable after the authorization command', async () => {
     setPlatform('darwin')
     mocks.stat.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
     const { grantTunPermissions } = await import('./permissions')
 
-    await grantTunPermissions()
-    expect(mocks.execFile.mock.calls[0][0]).toBe('osascript')
+    await expect(grantTunPermissions()).rejects.toThrow('tun.error.tunPermissionDenied')
+    expect(mocks.execFile.mock.calls[0][0]).toBe('/usr/bin/osascript')
   })
 
   it('still runs pkexec on Linux when the core is setuid but not owned by root', async () => {
@@ -111,6 +113,35 @@ describe('grantTunPermissions', () => {
 
     await grantTunPermissions()
     expect(mocks.execFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('isMacCoreRunningAsRoot', () => {
+  it('checks the effective UID of the selected process', async () => {
+    mocks.execFile.mockImplementation((_file, _args, _options, cb) =>
+      cb(null, { stdout: '  0\n', stderr: '' })
+    )
+    const { isMacCoreRunningAsRoot } = await import('./permissions')
+
+    await expect(isMacCoreRunningAsRoot(123)).resolves.toBe(true)
+    expect(mocks.execFile).toHaveBeenCalledWith(
+      '/bin/ps',
+      ['-p', '123', '-o', 'uid='],
+      { timeout: 2000 },
+      expect.any(Function)
+    )
+  })
+
+  it('rejects a non-root UID and a process that has exited', async () => {
+    mocks.execFile
+      .mockImplementationOnce((_file, _args, _options, cb) =>
+        cb(null, { stdout: '501\n', stderr: '' })
+      )
+      .mockImplementationOnce((_file, _args, _options, cb) => cb(new Error('No such process')))
+    const { isMacCoreRunningAsRoot } = await import('./permissions')
+
+    await expect(isMacCoreRunningAsRoot(123)).resolves.toBe(false)
+    await expect(isMacCoreRunningAsRoot(123)).resolves.toBe(false)
   })
 })
 

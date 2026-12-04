@@ -1,0 +1,71 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+if [[ $EUID -ne 0 ]]; then
+    echo 'The Clash ZXA installer needs administrator privileges.' >&2
+    exit 1
+fi
+
+target_volume=${3:?Missing target volume}
+app_path=${2:?Missing installation path}
+if [[ $app_path != *.app ]]; then
+    app_path="${app_path%/}/Clash ZXA.app"
+fi
+if [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_path/Contents/Info.plist") != party.mihomo.zxa ]]; then
+    echo "Clash ZXA bundle not found at $app_path" >&2
+    exit 1
+fi
+
+resources="$app_path/Contents/Resources"
+helper_name=party.mihomo.helper
+service="system/$helper_name"
+helper_dir="${target_volume%/}/Library/PrivilegedHelperTools"
+daemon_dir="${target_volume%/}/Library/LaunchDaemons"
+helper_path="$helper_dir/$helper_name"
+daemon_path="$daemon_dir/$helper_name.plist"
+source_helper="$resources/files/$helper_name"
+source_plist="$source_helper.plist"
+
+verify_helper() {
+    codesign --verify --strict \
+        -R='anchor apple generic and identifier "party.mihomo" and certificate leaf[subject.OU] = "489PDK5LP3"' "$1"
+}
+
+verify_helper "$source_helper"
+plutil -lint "$source_plist"
+
+for core in mihomo mihomo-alpha mihomo-smart; do
+    core_path="$resources/sidecar/$core"
+    if [[ ! -f $core_path || -L $core_path ]]; then
+        echo "Missing Mihomo executable: $core_path" >&2
+        exit 1
+    fi
+done
+
+for core in mihomo mihomo-alpha mihomo-smart; do
+    core_path="$resources/sidecar/$core"
+    chown root:wheel "$core_path"
+    chmod 4755 "$core_path"
+done
+
+mkdir -p "$helper_dir" "$daemon_dir"
+# The original app and Clash ZXA share the same system-proxy helper.
+service_changed=false
+if [[ ! -x $helper_path || -L $helper_path ]] || ! verify_helper "$helper_path"; then
+    install -S -o root -g wheel -m 544 "$source_helper" "$helper_path"
+    service_changed=true
+fi
+if ! cmp -s "$source_plist" "$daemon_path"; then
+    install -S -o root -g wheel -m 644 "$source_plist" "$daemon_path"
+    service_changed=true
+fi
+
+if [[ $target_volume == / ]]; then
+    if $service_changed && launchctl print "$service" >/dev/null 2>&1; then
+        launchctl bootout "$service" || echo "Could not reload $service" >&2
+    fi
+    if ! launchctl print "$service" >/dev/null 2>&1; then
+        launchctl bootstrap system "$daemon_path" || echo "Could not start $service" >&2
+    fi
+fi
