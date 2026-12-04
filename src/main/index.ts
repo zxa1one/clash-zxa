@@ -1,8 +1,9 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
-import { app, dialog, ipcMain } from 'electron'
+import { app, dialog, ipcMain, nativeImage } from 'electron'
 import i18next from 'i18next'
+import devDockIcon from '../../resources/icon.png?asset'
 import { initI18n } from '../shared/i18n'
 import { registerIpcMainHandlers } from './utils/ipc'
 import { getAppConfig, patchAppConfig, subscribeAppConfig } from './config'
@@ -296,6 +297,11 @@ app
   .then(async () => {
     // configureAppPaths sets the startup name that Electron uses to initialize Safe Storage.
     if (process.platform === 'darwin') app.setName('Clash ZXA')
+    // 开发模式不是 .app 包，Dock 默认显示 Electron 图标；这里显式设置成应用图标
+    if (process.platform === 'darwin' && !app.isPackaged) {
+      const dockIcon = nativeImage.createFromPath(devDockIcon)
+      if (!dockIcon.isEmpty()) app.dock?.setIcon(dockIcon)
+    }
     electronApp.setAppUserModelId(
       process.platform === 'darwin' ? 'party.mihomo.zxa' : 'party.mihomo.app'
     )

@@ -1,6 +1,6 @@
 {
   "name": "mihomo-party",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "Clash ZXA",
   "type": "module",
   "main": "./out/main/index.js",

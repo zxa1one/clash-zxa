@@ -8,6 +8,10 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 ## 更新记录
 
+### v2.1.2 · 2026-12-04 21:36
+
+- 开发模式（`out/main/index.js`）下 Dock 图标也显示小恐龙，本地调试时与正式版一致
+
 ### v2.1.1 · 2026-12-04 20:21
 
 - 应用图标更换为谷歌像素小恐龙（macOS `.icns` / Windows `.ico` / Linux `png`）
