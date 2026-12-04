@@ -1,6 +1,6 @@
 {
   "name": "mihomo-party",
-  "version": "2.1.3",
+  "version": "2.1.4",
   "description": "Clash ZXA",
   "type": "module",
   "main": "./out/main/index.js",
@@ -18,7 +18,7 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck:test": "tsc --noEmit -p tsconfig.tests.json --composite false",
-    "typecheck": "pnpm run typecheck:node && pnpm run typecheck:web && pnpm run typecheck:test",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json --composite false && tsc --noEmit -p tsconfig.web.json --composite false && tsc --noEmit -p tsconfig.tests.json --composite false",
     "prepare": "pnpm run hooks:install && node scripts/prepare.mjs",
     "prepare:dev": "pnpm run hooks:install && node scripts/update-version.mjs && node scripts/prepare.mjs",
     "updater": "node scripts/updater.mjs",

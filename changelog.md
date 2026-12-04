@@ -1,3 +1,11 @@
+# 2.1.4
+
+## 优化
+
+- Windows / Linux 构建产物统一命名为 `clash-zxa-*`，与 macOS 保持一致
+- `typecheck` 脚本改为直接调用 tsc，避免嵌套 pnpm 导致的卡顿
+- v2.1.1 Release 资产整理为三个：macOS pkg、Windows setup、Linux deb
+
 # 2.1.3
 
 ## 修复

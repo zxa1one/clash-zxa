@@ -8,6 +8,12 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 ## 更新记录
 
+### v2.1.4 · 2026-12-04 22:10
+
+- 构建产物命名统一为 `clash-zxa-*`（macOS / Windows / Linux）
+- `typecheck` 脚本改为直接调用 `tsc`，避免嵌套 pnpm
+- v2.1.1 Release 精简为三个安装包：`clash-zxa-macos-2.1.1-arm64.pkg`、`clash-zxa-windows-2.1.1-x64-setup.exe`、`clash-zxa-linux-2.1.1-amd64.deb`
+
 ### v2.1.3 · 2026-12-04 21:49
 
 - 修复 macOS 菜单栏「在状态栏显示网速」失效（改版移除侧栏后，网速图标渲染逻辑改为常驻组件）
