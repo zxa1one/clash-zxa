@@ -81,14 +81,14 @@ export const SECTIONS: SectionDef[] = [
   },
   {
     id: 'network',
-    path: '/proxies',
-    labelKey: 'network.title',
+    path: '/network',
+    labelKey: 'nav.network',
     icon: FiActivity,
-    paths: ['/proxies', '/rules', '/network'],
+    paths: ['/network', '/proxies', '/rules'],
     tabs: [
+      { id: 'network', path: '/network', labelKey: 'network.title' },
       { id: 'proxies', path: '/proxies', labelKey: 'nav.proxies' },
-      { id: 'rules', path: '/rules', labelKey: 'nav.rules' },
-      { id: 'network', path: '/network', labelKey: 'nav.network' }
+      { id: 'rules', path: '/rules', labelKey: 'nav.rules' }
     ]
   },
   {

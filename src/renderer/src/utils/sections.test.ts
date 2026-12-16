@@ -17,7 +17,14 @@ describe('sidebar navigation', () => {
     }
   })
 
-  it.each(['/proxies', '/rules', '/network'])('keeps the network submenu open for %s', (path) => {
+  it('opens Network Info as the first tab when Network is selected', () => {
+    const section = getSectionByPath('/network')
+    expect(section.labelKey).toBe('nav.network')
+    expect(section.path).toBe('/network')
+    expect(section.tabs?.[0]).toMatchObject({ path: section.path, labelKey: 'network.title' })
+  })
+
+  it.each(['/network', '/proxies', '/rules'])('keeps the network submenu open for %s', (path) => {
     const section = getSectionByPath(path)
     expect(section.id).toBe('network')
     expect(getActiveTab(section, path)?.path).toBe(path)
