@@ -13,9 +13,9 @@ const SettingItem: React.FC<Props> = (props) => {
 
   return (
     <>
-      <div className="select-text h-8 w-full flex justify-between">
-        <div className="h-full flex items-center">
-          <h4 className="h-full text-md leading-8 whitespace-nowrap">{title}</h4>
+      <div className="silver-setting select-text min-h-8 w-full flex items-center justify-between gap-2">
+        <div className="flex items-center min-w-0">
+          <h4 className="text-[15px] font-semibold leading-6">{title}</h4>
           <div>{actions}</div>
         </div>
         {children}

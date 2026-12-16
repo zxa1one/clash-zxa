@@ -394,7 +394,7 @@ const Profiles: React.FC = () => {
                 </DropdownTrigger>
                 <DropdownMenu
                   className="overflow-y-auto"
-                  style={{ maxHeight: 'calc(100vh - 200px - var(--app-top-offset, 0px))' }}
+                  style={{ maxHeight: 'calc(100vh - 151px - var(--page-header-height))' }}
                   onAction={async (key) => {
                     if (key === 'open-substore') {
                       navigate('/substore')
@@ -525,9 +525,7 @@ const Profiles: React.FC = () => {
         </div>
       )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-        <div
-          className={`${fileOver ? 'blur-sm' : ''} grid sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 m-2`}
-        >
+        <div className={`${fileOver ? 'blur-sm' : ''} silver-items grid gap-3 m-2`}>
           <SortableContext
             items={sortedItems.map((item) => {
               return item.id

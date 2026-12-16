@@ -283,7 +283,9 @@ const Proxies: React.FC = () => {
     delayTestConcurrency = 50
   } = appConfig || {}
 
-  const [cols, setCols] = useState(1)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const [autoCols, setAutoCols] = useState(2)
+  const cols = proxyCols === 'auto' ? autoCols : Number(proxyCols)
   const { virtuosoRef, isOpen, setIsOpen } = useProxyState(groups)
 
   useEffect(() => {
@@ -543,28 +545,16 @@ const Proxies: React.FC = () => {
     ]
   )
 
-  const calcCols = useCallback((): number => {
-    if (proxyCols !== 'auto') {
-      return parseInt(proxyCols)
-    }
-    if (window.matchMedia('(min-width: 1536px)').matches) return 5
-    if (window.matchMedia('(min-width: 1280px)').matches) return 4
-    if (window.matchMedia('(min-width: 1024px)').matches) return 3
-    return 2
-  }, [proxyCols])
-
+  // The usable pane also depends on the sidebar and artwork, not just the viewport.
   useEffect(() => {
-    const handleResize = (): void => {
-      setCols(calcCols())
-    }
-
-    handleResize() // 初始化
-    window.addEventListener('resize', handleResize)
-
-    return (): void => {
-      window.removeEventListener('resize', handleResize)
-    }
-  }, [calcCols])
+    const pane = pageRef.current
+    if (!pane || proxyCols !== 'auto') return
+    const observer = new ResizeObserver(([entry]) => {
+      setAutoCols(Math.max(1, Math.min(5, Math.floor((entry.contentRect.width - 22) / 216))))
+    })
+    observer.observe(pane)
+    return () => observer.disconnect()
+  }, [proxyCols])
 
   const renderGroupContent = useCallback(
     (index: number) => {
@@ -600,7 +590,7 @@ const Proxies: React.FC = () => {
               })
             }}
           >
-            <CardBody className="w-full h-14">
+            <CardBody className="w-full h-16 py-2.5">
               <div className="flex justify-between h-full gap-3">
                 <div className="flex min-w-0 h-full text-ellipsis overflow-hidden whitespace-nowrap">
                   {groups[index].icon ? (
@@ -621,7 +611,7 @@ const Proxies: React.FC = () => {
                         {groups[index].name}
                       </span>
                     </div>
-                    <div className="text-ellipsis overflow-hidden whitespace-nowrap text-[10px] text-foreground-500 leading-tight flex-3 flex items-center">
+                    <div className="text-ellipsis overflow-hidden whitespace-nowrap text-[13px] text-foreground-500 leading-tight flex-3 flex items-center">
                       <span>{groups[index].type}</span>
                       <span
                         title={groups[index].now}
@@ -783,12 +773,8 @@ const Proxies: React.FC = () => {
       })
       return allProxies[groupIndex] ? (
         <div
-          style={
-            proxyCols !== 'auto'
-              ? { gridTemplateColumns: `repeat(${proxyCols}, minmax(0, 1fr))` }
-              : {}
-          }
-          className={`grid ${proxyCols === 'auto' ? 'sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5' : ''} ${groupIndex === groupCounts.length - 1 && innerIndex === groupCounts[groupIndex] - 1 ? 'pb-2' : ''} gap-2 pt-2 mx-2`}
+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+          className={`grid ${groupIndex === groupCounts.length - 1 && innerIndex === groupCounts[groupIndex] - 1 ? 'pb-2' : ''} gap-2 pt-2 mx-2`}
         >
           {Array.from({ length: cols }).map((_, i) => {
             if (!allProxies[groupIndex][innerIndex * cols + i]) return null
@@ -819,7 +805,6 @@ const Proxies: React.FC = () => {
     [
       groupCounts,
       allProxies,
-      proxyCols,
       cols,
       groups,
       proxyDisplayMode,
@@ -832,6 +817,7 @@ const Proxies: React.FC = () => {
 
   return (
     <BasePage
+      ref={pageRef}
       title={t('proxies.title')}
       header={
         <>
@@ -1067,7 +1053,7 @@ const Proxies: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div style={{ height: 'calc(100vh - 50px - var(--app-top-offset, 0px))' }}>
+        <div className="h-full">
           {/* Reset Virtuoso's measured sizes after toggling unavailable proxy filtering. */}
           <GroupedVirtuoso
             key={appConfig?.hideUnavailableProxies ? 'hide-unavailable' : 'show-unavailable'}

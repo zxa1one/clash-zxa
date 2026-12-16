@@ -1,3 +1,5 @@
+import { useTheme } from 'next-themes'
+import { useTranslation } from 'react-i18next'
 import { calcTraffic } from '@renderer/utils/calc'
 import {
   Chart as ChartJS,
@@ -29,6 +31,9 @@ interface Props {
 }
 
 const TrafficTrendChart: React.FC<Props> = ({ data, bucketSizeMs }) => {
+  const { t } = useTranslation()
+  const { resolvedTheme } = useTheme()
+  const textColor = resolvedTheme === 'dark' ? '#dbd8ef' : '#545372'
   const labels = useMemo(
     () =>
       data.map((d) => {
@@ -44,24 +49,24 @@ const TrafficTrendChart: React.FC<Props> = ({ data, bucketSizeMs }) => {
       labels,
       datasets: [
         {
-          label: '↑',
+          label: t('traffic.upload'),
           data: data.map((d) => d.upload),
           fill: true,
           backgroundColor: (ctx: ScriptableContext<'line'>) => {
             const { ctx: c, chartArea } = ctx.chart
             if (!chartArea) return 'transparent'
             const g = c.createLinearGradient(0, chartArea.top, 0, chartArea.bottom)
-            g.addColorStop(0, 'rgba(34,197,94,0.4)')
-            g.addColorStop(1, 'rgba(34,197,94,0)')
+            g.addColorStop(0, 'rgba(155,98,199,0.4)')
+            g.addColorStop(1, 'rgba(155,98,199,0)')
             return g
           },
-          borderColor: 'rgba(34,197,94,0.8)',
+          borderColor: 'rgba(155,98,199,0.8)',
           borderWidth: 1.5,
           pointRadius: 0,
           tension: 0.4
         },
         {
-          label: '↓',
+          label: t('traffic.download'),
           data: data.map((d) => d.download),
           fill: true,
           backgroundColor: (ctx: ScriptableContext<'line'>) => {
@@ -79,7 +84,7 @@ const TrafficTrendChart: React.FC<Props> = ({ data, bucketSizeMs }) => {
         }
       ]
     }),
-    [data, labels]
+    [data, labels, t]
   )
 
   const options: ChartOptions<'line'> = {
@@ -90,7 +95,7 @@ const TrafficTrendChart: React.FC<Props> = ({ data, bucketSizeMs }) => {
       legend: {
         display: true,
         position: 'top',
-        labels: { boxWidth: 12, font: { size: 11 } }
+        labels: { boxWidth: 12, color: textColor, font: { size: 13, weight: 600 } }
       },
       tooltip: {
         callbacks: {
@@ -101,16 +106,18 @@ const TrafficTrendChart: React.FC<Props> = ({ data, bucketSizeMs }) => {
     scales: {
       x: {
         ticks: {
-          maxTicksLimit: 8,
+          maxTicksLimit: 5,
           maxRotation: 0,
-          font: { size: 10 }
+          color: textColor,
+          font: { size: 12, weight: 600 }
         },
         grid: { display: false }
       },
       y: {
         ticks: {
           callback: (v) => calcTraffic(Number(v)),
-          font: { size: 10 }
+          color: textColor,
+          font: { size: 12, weight: 600 }
         },
         grid: { color: 'rgba(128,128,128,0.1)' },
         min: 0

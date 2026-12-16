@@ -1,4 +1,4 @@
-import { Button, Chip, Switch, cn } from '@heroui/react'
+import { Button, Switch } from '@heroui/react'
 import BasePage from '@renderer/components/base/base-page'
 import { toast } from '@renderer/components/base/toast'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
@@ -13,7 +13,7 @@ import {
 } from '@renderer/utils/ipc'
 import { useTranslation } from 'react-i18next'
 import { AiOutlineGlobal } from 'react-icons/ai'
-import { FiChevronRight } from 'react-icons/fi'
+import { FiChevronRight, FiCheck, FiZap } from 'react-icons/fi'
 import { TbDeviceIpadHorizontalBolt, TbRoute } from 'react-icons/tb'
 import { useNavigate } from 'react-router-dom'
 
@@ -33,47 +33,40 @@ const ToggleCard = (props: ToggleCardProps): React.JSX.Element => {
   const { t } = useTranslation()
   const navigate = useNavigate()
   return (
-    <section className="flex min-h-[200px] flex-col rounded-2xl border border-foreground/10 bg-content1 p-6">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary/15 text-primary">
-            {icon}
+    <section className="silver-card mode-toggle" data-enabled={enabled}>
+      <div className="mode-summary">
+        <div className="mode-emblem">{icon}</div>
+        <div>
+          <div className="mode-label">
+            <h2>{title}</h2>
+            <span>{t(enabled ? 'mode.status.on' : 'mode.status.off')}</span>
           </div>
-          <div className="min-w-0">
-            <h3 className="text-[15px] font-semibold">{title}</h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-foreground/50">{description}</p>
-          </div>
+          <p>{description}</p>
         </div>
         <Switch
           color="primary"
-          size="md"
           aria-label={title}
           isSelected={enabled}
           onValueChange={onToggle}
+          classNames={{ base: 'ml-auto', wrapper: 'mr-0 mode-track' }}
         />
       </div>
-      <dl className="mt-4 space-y-1.5 border-t border-foreground/5 pt-4 text-[11.5px]">
-        {details.map((item) => (
-          <div key={item.label} className="flex items-center justify-between gap-3">
-            <dt className="shrink-0 text-foreground/40">{item.label}</dt>
-            <dd className="truncate font-medium text-foreground/70">{item.value}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="mt-auto flex items-center justify-between pt-4">
-        <Chip
-          size="sm"
-          variant="flat"
-          color={enabled ? 'success' : 'default'}
-          classNames={{ content: 'text-[11px] font-medium' }}
-        >
-          {t(enabled ? 'mode.status.on' : 'mode.status.off')}
-        </Chip>
+      <div className="mode-details">
+        <dl>
+          {details.map((item) => (
+            <div key={item.label}>
+              <dt>{item.label}</dt>
+              <dd className="truncate" title={item.value}>
+                {item.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
         <Button
           size="sm"
           variant="light"
-          className="h-7 min-w-0 gap-0.5 px-2 text-xs text-foreground/60"
-          endContent={<FiChevronRight className="text-[13px]" />}
+          className="mode-detail-button"
+          endContent={<FiChevronRight size={16} />}
           onPress={() => navigate(detailPath)}
         >
           {detailLabel}
@@ -182,22 +175,22 @@ const ModePage: React.FC = () => {
   }
 
   const outboundModes: { id: OutboundMode; icon: React.ReactNode }[] = [
-    { id: 'rule', icon: <TbRoute className="text-[16px]" /> },
-    { id: 'global', icon: <AiOutlineGlobal className="text-[16px]" /> },
-    { id: 'direct', icon: <TbDeviceIpadHorizontalBolt className="text-[16px]" /> }
+    { id: 'rule', icon: <TbRoute size={19} /> },
+    { id: 'global', icon: <AiOutlineGlobal size={19} /> },
+    { id: 'direct', icon: <TbDeviceIpadHorizontalBolt size={19} /> }
   ]
 
   return (
     <BasePage>
-      <div className="w-full px-6 py-6">
-        <header>
-          <h1 className="text-2xl font-bold tracking-tight">{t('nav.mode')}</h1>
-          <p className="mt-1 text-sm text-foreground/50">{t('mode.subtitle')}</p>
+      <div className="silver-home">
+        <header className="silver-heading app-drag">
+          <h1>{t('nav.mode')}</h1>
+          <p>{t('mode.subtitle')}</p>
         </header>
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <div className="mode-stack">
           <ToggleCard
-            icon={<AiOutlineGlobal className="text-[20px]" />}
+            icon={<AiOutlineGlobal size={26} />}
             title={t('sysproxy.title')}
             description={t('mode.systemProxy.desc')}
             enabled={sysProxyEnabled}
@@ -210,7 +203,7 @@ const ModePage: React.FC = () => {
             ]}
           />
           <ToggleCard
-            icon={<TbDeviceIpadHorizontalBolt className="text-[20px]" />}
+            icon={<TbDeviceIpadHorizontalBolt size={26} />}
             title={t('tun.title')}
             description={t('mode.tun.desc')}
             enabled={tunEnabled}
@@ -224,66 +217,36 @@ const ModePage: React.FC = () => {
           />
         </div>
 
-        <section className="mt-4 rounded-2xl border border-foreground/10 bg-content1 p-6">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-[15px] font-semibold">{t('outbound.title')}</h2>
-              <p className="mt-0.5 text-xs text-foreground/50">{t('mode.outbound.desc')}</p>
-            </div>
-            <Chip size="sm" variant="flat" color="primary" classNames={{ content: 'text-[11px]' }}>
-              {mode ? t(`outbound.modes.${mode}`) : '-'}
-            </Chip>
+        <section className="silver-card mode-outbound">
+          <div className="mode-label">
+            <h2>{t('outbound.title')}</h2>
+            <p>{t('mode.outbound.desc')}</p>
           </div>
-
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="mode-options">
             {outboundModes.map((item) => {
               const on = mode === item.id
               return (
                 <button
                   key={item.id}
                   type="button"
+                  aria-pressed={on}
                   onClick={() => onChangeMode(item.id)}
-                  className={cn(
-                    'rounded-xl border p-3.5 text-left transition-colors',
-                    on
-                      ? 'border-primary/60 bg-primary/10'
-                      : 'border-foreground/10 hover:border-foreground/25 hover:bg-default-100/40'
-                  )}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={cn(
-                        'flex items-center gap-1.5 text-[13px]',
-                        on ? 'font-semibold text-foreground' : 'text-foreground/80'
-                      )}
-                    >
-                      {item.icon}
-                      {t(`outbound.modes.${item.id}`)}
-                    </span>
-                    <span
-                      className={cn(
-                        'grid h-4 w-4 place-items-center rounded-full border',
-                        on ? 'border-primary' : 'border-foreground/30'
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'h-2 w-2 rounded-full bg-primary transition-opacity',
-                          on ? 'opacity-100' : 'opacity-0'
-                        )}
-                      />
-                    </span>
-                  </div>
-                  <p className="mt-2 text-[11px] leading-relaxed text-foreground/45">
-                    {t(`mode.outbound.${item.id}.desc`)}
-                  </p>
+                  <span>
+                    {item.icon}
+                    {t(`outbound.modes.${item.id}`)}
+                    <i>{on && <FiCheck size={13} strokeWidth={3} />}</i>
+                  </span>
+                  <p>{t(`mode.outbound.${item.id}.desc`)}</p>
                 </button>
               )
             })}
           </div>
         </section>
-
-        <p className="mt-4 text-center text-[11px] text-foreground/35">{t('mode.hint')}</p>
+        <p className="mode-hint">
+          <FiZap size={15} />
+          {t('mode.hint')}
+        </p>
       </div>
     </BasePage>
   )

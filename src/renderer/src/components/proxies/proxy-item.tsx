@@ -70,7 +70,7 @@ const ProxyItemBase: React.FC<Props> = (props) => {
       isPressable
       fullWidth
       shadow="sm"
-      className={`${
+      className={`silver-proxy ${
         fixed
           ? 'bg-secondary/30 border-r-2 border-r-secondary border-l-2 border-l-secondary'
           : selected

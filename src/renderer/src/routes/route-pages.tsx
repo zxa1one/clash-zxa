@@ -41,7 +41,7 @@ export const Mode = ModePage.Page
 export const Others = OthersPage.Page
 
 // 默认落地页立即预加载，避免首屏等待 chunk 下载。
-void ProxiesPage.preload().catch(() => {})
+void ModePage.preload().catch(() => {})
 
 const remainingPageLoaders: Array<() => Promise<unknown>> = [
   SettingsPage.preload,
@@ -59,7 +59,7 @@ const remainingPageLoaders: Array<() => Promise<unknown>> = [
   SubStorePage.preload,
   NetworkPage.preload,
   TrafficPage.preload,
-  ModePage.preload,
+  ProxiesPage.preload,
   OthersPage.preload
 ]
 const routePreloadStartDelay = 1000

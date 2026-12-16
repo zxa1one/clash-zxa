@@ -1,5 +1,5 @@
 import { useTheme } from 'next-themes'
-import { Suspense, useCallback, useEffect, useRef, type CSSProperties } from 'react'
+import { Suspense, useCallback, useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useRoutes } from 'react-router-dom'
 import routes, { useDeferredRoutePreload } from '@renderer/routes'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
@@ -11,19 +11,9 @@ import { useDnsOverrideAutoDisabledNotice } from '@renderer/hooks/use-dns-overri
 import { hasPendingPluginFile, subscribePluginFile } from '@renderer/utils/plugin-file-open'
 import { DEFAULT_ENABLE_TRAFFIC_LOGGER } from '../../shared/appConfig'
 import { markInitialContentPartReady } from './utils/startup'
-import { getSectionByPath } from './utils/sections'
-import { PageChromeContext, type PageChrome } from './components/layout/page-chrome'
-import TopNav from './components/layout/top-nav'
-import SectionTabs from './components/layout/section-tabs'
+import SideNav from './components/layout/side-nav'
 import TrayTraffic from './components/layout/tray-traffic'
-/** 不同路由对应的页面外框：分区落地页自己画标题，复用页面只保留操作栏 */
-function getPageChrome(pathname: string): PageChrome {
-  if (pathname === '/mode' || pathname === '/others') return 'none'
-  if (['/profiles', '/proxies', '/rules', '/network', '/settings'].includes(pathname)) {
-    return 'no-title'
-  }
-  return 'full'
-}
+import './assets/silver.css'
 
 const FirstContentReady: React.FC = () => {
   const { appConfig } = useAppConfig()
@@ -55,10 +45,6 @@ const App: React.FC = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const page = useRoutes(routes)
-  const section = getSectionByPath(location.pathname)
-  const chrome = getPageChrome(location.pathname)
-  const topOffset = 56 + (section.tabs?.length ? 40 : 0)
-
   const { systemTheme, setTheme } = useTheme()
 
   useEffect(() => {
@@ -96,24 +82,27 @@ const App: React.FC = () => {
   }, [customTheme, setTitlebar])
 
   return (
-    <PageChromeContext.Provider value={chrome}>
-      <div
-        className="flex h-screen w-full flex-col overflow-hidden"
-        style={{ '--app-top-offset': `${topOffset}px` } as CSSProperties}
-      >
-        <TopNav />
-        <TrayTraffic />
-        {section.tabs?.length ? <SectionTabs section={section} /> : null}
-        <div className="relative min-h-0 flex-1 overflow-hidden bg-background">
-          <div className="mx-auto h-full w-full max-w-[960px]">
-            <Suspense fallback={<div className="h-full w-full bg-content1" />}>
-              {page}
-              <FirstContentReady />
-            </Suspense>
-          </div>
+    <div
+      className="silver-shell"
+      data-page={location.pathname.slice(1)}
+      data-frame={useWindowFrame ? 'native' : platform}
+      data-theme={customTheme || 'default.css'}
+    >
+      <SideNav />
+      <TrayTraffic />
+      <main className="silver-stage">
+        <div className="silver-sky" aria-hidden="true">
+          <div className="silver-aura" />
+          <div className="silver-portrait" />
         </div>
-      </div>
-    </PageChromeContext.Provider>
+        <div className="silver-pane">
+          <Suspense fallback={null}>
+            {page}
+            <FirstContentReady />
+          </Suspense>
+        </div>
+      </main>
+    </div>
   )
 }
 

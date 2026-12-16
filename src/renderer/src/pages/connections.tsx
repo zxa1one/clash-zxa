@@ -502,7 +502,7 @@ const Connections: React.FC = () => {
         </div>
         <Divider />
       </div>
-      <div className="mt-px" style={{ height: 'calc(100vh - 100px - var(--app-top-offset, 0px))' }}>
+      <div className="mt-px" style={{ height: 'calc(100% - 51px)' }}>
         {viewMode === 'list' ? (
           <Virtuoso data={filteredConnections} itemContent={renderConnectionItem} />
         ) : (

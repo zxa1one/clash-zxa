@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" fill="none" stroke="white">
+  <defs>
+    <g id="point">
+      <path d="m300 8 10 30-10 37-10-37Z" stroke-width="2"/>
+      <path d="m300 22 4 16-4 17-4-17Z" fill="white"/>
+      <path d="M300 0v27m-26 9h52"/>
+      <path d="M182 64Q257 32 281 73Q278 44 300 30Q322 44 319 73Q343 32 418 64"/>
+      <path d="M216 51Q268 37 275 61Q264 49 216 51Z" fill="white"/>
+      <path d="M384 51Q332 37 325 61Q336 49 384 51Z" fill="white"/>
+      <circle cx="300" cy="90" r="3" fill="white"/>
+    </g>
+  </defs>
+  <circle cx="300" cy="300" r="262" stroke-width="1.6"/>
+  <circle cx="300" cy="300" r="272"/>
+  <circle cx="300" cy="300" r="250" stroke-dasharray="1 11" stroke-width="3"/>
+  <circle cx="300" cy="300" r="222"/>
+  <use href="#point"/><use href="#point" transform="rotate(45 300 300)"/>
+  <use href="#point" transform="rotate(90 300 300)"/><use href="#point" transform="rotate(135 300 300)"/>
+  <use href="#point" transform="rotate(180 300 300)"/><use href="#point" transform="rotate(225 300 300)"/>
+  <use href="#point" transform="rotate(270 300 300)"/><use href="#point" transform="rotate(315 300 300)"/>
+</svg>
