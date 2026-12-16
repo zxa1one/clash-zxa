@@ -31,6 +31,10 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 ## 更新记录
 
+### v2.2.0 安装包发布 · 2026-12-16 23:04（北京时间）
+
+- 将已通过 macOS 挂载校验的 ARM64 镜像和安装包发布到 v2.2.0，上传前核对标签和构建归档的 SHA-256。
+
 ### v2.2.0 备用构建 · 2026-12-16 22:43（北京时间）
 
 - 使用备用 macOS 构建机从 v2.2.0 标签打包，核对应用的版本号和 Apple Silicon 架构，保留原有 PKG 与 DMG 校验。

@@ -1,85 +1,31 @@
-name: Verify v2.2.0 macOS ARM64 on an Intel host
+name: Publish verified macOS packages for v2.2.0
 on:
   push:
     branches: ['build/macos-v2.2.0']
 
 permissions:
-  contents: read
+  actions: read
+  contents: write
 
 jobs:
-  macos:
-    runs-on: macos-15-intel
-    timeout-minutes: 30
+  publish:
+    if: github.repository == 'zxa1one/clash-zxa'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: refs/tags/v2.2.0
-          persist-credentials: false
-      - name: Verify the tagged source
-        run: test "$(git rev-parse HEAD)" = d724fbe6e89227a6018cb54c283b0cf4f8faca35
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: 'pnpm'
-      - name: Install host tools
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm run ensure:electron
-      - name: Package for Apple Silicon
+      - name: Verify and publish the macOS build from the release tag
         env:
-          npm_config_target_arch: arm64
-          npm_config_arch: arm64
-        run: |
-          pnpm prepare --arm64
-          pnpm build:mac --arm64
-      - name: Verify Clash ZXA installer
-        if: github.repository == 'zxa1one/clash-zxa'
-        shell: bash
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          packages=(dist/clash-zxa-macos-*.pkg)
-          test "${#packages[@]}" -eq 1
-          expanded="$RUNNER_TEMP/clash-zxa-pkg"
-          pkgutil --expand-full "${packages[0]}" "$expanded"
-          component="$expanded/party.mihomo.zxa.pkg"
-          resources="$component/Payload/Clash ZXA.app/Contents/Resources"
-          app="$component/Payload/Clash ZXA.app"
-          lipo "$app/Contents/MacOS/Clash ZXA" -verify_arch arm64
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "2.2.0"
-          cmp build/pkg-scripts-zxa/postinstall "$component/Scripts/postinstall"
-          test ! -e "$component/Scripts/preinstall"
-          for core in mihomo mihomo-alpha mihomo-smart; do
-            test -x "$resources/sidecar/$core"
-          done
-          plutil -lint "$resources/files/party.mihomo.helper.plist"
-          codesign --verify --strict \
-            -R='anchor apple generic and identifier "party.mihomo" and certificate leaf[subject.OU] = "489PDK5LP3"' \
-            "$resources/files/party.mihomo.helper"
-      - name: Create and verify macOS disk image
-        if: github.event_name == 'push'
-        shell: bash
-        run: |
-          set -euo pipefail
-          packages=(dist/clash-zxa-macos-*-arm64.pkg)
-          test "${#packages[@]}" -eq 1
-          pkg="${packages[0]}"
-          image="${pkg%.pkg}.dmg"
-          staging=$(mktemp -d)
-          cp "$pkg" "$staging/"
-          hdiutil create -volname "Clash ZXA" -srcfolder "$staging" -format UDZO "$image"
-          hdiutil verify "$image"
-          mountpoint=$(mktemp -d)
-          hdiutil attach -readonly -nobrowse -mountpoint "$mountpoint" "$image"
-          trap 'hdiutil detach "$mountpoint"' EXIT
-          cmp "$pkg" "$mountpoint/${pkg##*/}"
-      - name: Save verified packages
-        uses: actions/upload-artifact@v6
-        with:
-          name: macOS-arm64-v2.2.0
-          path: |
-            dist/clash-zxa-macos-2.2.0-arm64.pkg
-            dist/clash-zxa-macos-2.2.0-arm64.dmg
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 2
+          repo="repos/$GITHUB_REPOSITORY"
+          tag=$(gh api "$repo/git/ref/tags/v2.2.0" --jq .object.sha)
+          test "$(gh api "$repo/git/tags/$tag" --jq .object.sha)" = d724fbe6e89227a6018cb54c283b0cf4f8faca35
+          test "$(gh api "$repo/actions/runs/49823489204" --jq .conclusion)" = success
+          gh api "$repo/actions/artifacts/17013681661/zip" > mac.zip
+          echo '3a9cb38a4c1e1d1def08b7a91be46e0f4c68c1b6901e1ea991556698b57e6685  mac.zip' | sha256sum -c -
+          pkg=clash-zxa-macos-2.2.0-arm64.pkg
+          dmg=clash-zxa-macos-2.2.0-arm64.dmg
+          unzip -j mac.zip "$pkg" "$dmg"
+          sha256sum "$pkg" "$dmg"
+          gh release upload v2.2.0 "$pkg" "$dmg" --repo "$GITHUB_REPOSITORY"
