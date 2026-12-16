@@ -1,12 +1,41 @@
 # Clash ZXA
 
-Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clash-party/releases/tag/v2.0.5) 的开源改进版，沿用 Mihomo 内核。这一版本修复了 macOS 上的订阅切换和菜单栏图标问题，并使用独立的数据目录，方便与原版并行使用。
+Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clash-party/releases/tag/v2.0.5) 的开源代理客户端，沿用 Mihomo 内核。应用使用独立的数据目录，可以与原版并行使用。
 
-[下载 Apple Silicon 安装包](https://github.com/zxa1one/clash-zxa/releases)，适用于 macOS 12 或更高版本。
+## 下载与安装
+
+[查看 v2.2.0 发布说明及全部下载](https://github.com/zxa1one/clash-zxa/releases/tag/v2.2.0)
+
+| 系统                            | 安装包                                                                                                                                                                                                                  |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS 12 及以上 · Apple Silicon | [DMG 镜像](https://github.com/zxa1one/clash-zxa/releases/download/v2.2.0/clash-zxa-macos-2.2.0-arm64.dmg) · [PKG 安装包](https://github.com/zxa1one/clash-zxa/releases/download/v2.2.0/clash-zxa-macos-2.2.0-arm64.pkg) |
+| Windows x64                     | [EXE 安装程序](https://github.com/zxa1one/clash-zxa/releases/download/v2.2.0/clash-zxa-windows-2.2.0-x64-setup.exe)                                                                                                     |
+| Linux amd64                     | [DEB 安装包](https://github.com/zxa1one/clash-zxa/releases/download/v2.2.0/clash-zxa-linux-2.2.0-amd64.deb)                                                                                                             |
+
+**在 Mac 上安装**　打开 DMG，双击里面的 PKG，按提示完成安装。也可以直接下载同一个 PKG，两者任选其一。安装程序需要管理员授权，以配置系统代理辅助服务和 TUN 权限。本版本未经 Apple 公证，macOS 可能会提示无法验证开发者。
+
+## 界面预览
+
+左侧选择功能，右侧查看详情。点击「网络」会先打开「网络信息」，可直接查看当前 IP、网络拓扑和延迟。以下截图使用演示数据。
+
+![浅色外观下的代理模式、系统代理和虚拟网卡开关](images/mode-light.jpg)
+
+<details>
+<summary>查看深色外观下的网络信息</summary>
+
+![深色外观下的网络信息和左侧网络菜单](images/network-dark.jpg)
+
+</details>
 
 项目沿用 [GPL-3.0 许可证](LICENSE)。
 
 ## 更新记录
+
+### v2.2.0 · 2026-12-16 22:36（北京时间）
+
+- 银紫白龙主题支持浅色和深色外观，标题、菜单及状态文字加粗，提升可读性。
+- 五个主分区改为左侧竖排导航，右侧加载所选页面。进入「网络」时默认显示「网络信息」。
+- macOS Apple Silicon 新增 DMG 下载，构建时自动挂载镜像并核对其中的 PKG。
 
 ### v2.1.4 发布流程更新 · 2026-12-05 01:01（北京时间）
 
