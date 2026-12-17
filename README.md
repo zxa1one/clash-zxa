@@ -4,13 +4,13 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 ## 下载与安装
 
-[查看 v2.2.0 发布说明及全部下载](https://github.com/zxa1one/clash-zxa/releases/tag/v2.2.0)
+[查看 v2.3.0 发布说明及全部下载](https://github.com/zxa1one/clash-zxa/releases/tag/v2.3.0)
 
 | 系统                            | 安装包                                                                                                                                                                                                                  |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS 12 及以上 · Apple Silicon | [DMG 镜像](https://github.com/zxa1one/clash-zxa/releases/download/v2.2.0/clash-zxa-macos-2.2.0-arm64.dmg) · [PKG 安装包](https://github.com/zxa1one/clash-zxa/releases/download/v2.2.0/clash-zxa-macos-2.2.0-arm64.pkg) |
-| Windows x64                     | [EXE 安装程序](https://github.com/zxa1one/clash-zxa/releases/download/v2.2.0/clash-zxa-windows-2.2.0-x64-setup.exe)                                                                                                     |
-| Linux amd64                     | [DEB 安装包](https://github.com/zxa1one/clash-zxa/releases/download/v2.2.0/clash-zxa-linux-2.2.0-amd64.deb)                                                                                                             |
+| macOS 12 及以上 · Apple Silicon | [DMG 镜像](https://github.com/zxa1one/clash-zxa/releases/download/v2.3.0/clash-zxa-macos-2.3.0-arm64.dmg) · [PKG 安装包](https://github.com/zxa1one/clash-zxa/releases/download/v2.3.0/clash-zxa-macos-2.3.0-arm64.pkg) |
+| Windows x64                     | [EXE 安装程序](https://github.com/zxa1one/clash-zxa/releases/download/v2.3.0/clash-zxa-windows-2.3.0-x64-setup.exe)                                                                                                     |
+| Linux amd64                     | [DEB 安装包](https://github.com/zxa1one/clash-zxa/releases/download/v2.3.0/clash-zxa-linux-2.3.0-amd64.deb)                                                                                                             |
 
 **在 Mac 上安装**　打开 DMG，双击里面的 PKG，按提示完成安装。也可以直接下载同一个 PKG，两者任选其一。安装程序需要管理员授权，以配置系统代理辅助服务和 TUN 权限。本版本未经 Apple 公证，macOS 可能会提示无法验证开发者。
 
@@ -20,6 +20,12 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 ![浅色外观下的代理模式、系统代理和虚拟网卡开关](images/mode-light.jpg)
 
+### macOS 菜单栏
+
+点击菜单栏图标即可查看网络信息。蓝点表示系统代理，绿点表示虚拟网卡，红点表示两者同时开启。下图使用示例数据。
+
+![macOS 菜单栏、应用图标与浅色和深色小窗](images/menu-mac.jpg)
+
 <details>
 <summary>查看深色外观下的网络信息</summary>
 
@@ -27,9 +33,15 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 </details>
 
-项目沿用 [GPL-3.0 许可证](LICENSE)。
+项目代码沿用 [GPL-3.0 许可证](LICENSE)。派蒙图标取自[《原神》国区 App Store 页面](https://apps.apple.com/cn/app/id1467190251)，相关图标及商标权利归原权利人所有。本项目与米哈游无隶属关系。
 
 ## 更新记录
+
+### v2.3.0 · 2026-12-17 23:44（北京时间）
+
+- macOS 默认左键打开菜单栏网络小窗，右键保留快捷菜单。小窗可查看出口 IP、所在地、实时上下行速率和最近 30 次采样曲线，支持隐藏 IP。
+- 打开小窗时按「网络信息」页选定的来源查询出口信息，并测量 Google、Cloudflare 和 GitHub 的访问延迟。点击刷新可重新检测。
+- 主界面换用新版白龙立绘，调整标题与正文字重，优化小窗口布局。macOS 的应用、Dock 和菜单栏改用派蒙图标，角标区分代理状态。
 
 ### v2.2.0 · 2026-12-16 22:36（北京时间）
 

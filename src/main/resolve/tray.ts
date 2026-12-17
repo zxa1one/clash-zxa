@@ -21,7 +21,10 @@ import pngIcon from '../../../resources/icon.png?asset'
 import pngIconBlue from '../../../resources/icon_blue.png?asset'
 import pngIconRed from '../../../resources/icon_red.png?asset'
 import pngIconGreen from '../../../resources/icon_green.png?asset'
-import templateIcon from '../../../resources/iconTemplate.png?asset'
+import paimon from '../../../resources/paimon-idle.png?asset'
+import paimonBlue from '../../../resources/paimon-blue.png?asset'
+import paimonGreen from '../../../resources/paimon-green.png?asset'
+import paimonRed from '../../../resources/paimon-red.png?asset'
 import {
   mihomoChangeProxy,
   mihomoCloseAllConnections,
@@ -43,6 +46,7 @@ import {
 } from '../core/manager'
 import { trayLogger } from '../utils/logger'
 import { writeClipboardText } from '../utils/clipboard'
+import { closeNetworkPanel, toggleNetworkPanel } from './networkPanel'
 import { floatingWindow, triggerFloatingWindow } from './floatingWindow'
 
 export let tray: Tray | null = null
@@ -435,7 +439,7 @@ export async function createTray(): Promise<void> {
     tray.setContextMenu(trayMenu)
   }
   if (process.platform === 'darwin') {
-    const icon = createMacTrayImage(templateIcon, true) ?? createMacTrayImage(pngIcon, true)
+    const icon = createMacTrayImage(paimon, false)
     if (!icon) throw new Error('Could not load the macOS tray icon')
     tray = new Tray(icon)
   }
@@ -451,18 +455,20 @@ export async function createTray(): Promise<void> {
     if (!useDockIcon) {
       hideDockIcon()
     }
-    // macOS 默认行为：左键显示窗口，右键显示菜单
+    // macOS 默认左键显示网络面板，右键保留快捷菜单。
     tray?.addListener('click', async () => {
       if (swapTrayClick) {
+        closeNetworkPanel()
         await updateTrayMenu()
       } else {
-        triggerMainWindow()
+        if (tray) toggleNetworkPanel(tray.getBounds())
       }
     })
     tray?.addListener('right-click', async () => {
       if (swapTrayClick) {
-        triggerMainWindow()
+        if (tray) toggleNetworkPanel(tray.getBounds())
       } else {
+        closeNetworkPanel()
         await updateTrayMenu()
       }
     })
@@ -549,6 +555,7 @@ export async function showTrayIcon(): Promise<void> {
 }
 
 export async function closeTrayIcon(): Promise<void> {
+  closeNetworkPanel()
   if (tray) {
     tray.destroy()
   }
@@ -602,6 +609,8 @@ export async function hideDockIcon(): Promise<void> {
 }
 
 const getIconPaths = (): Record<TrayIconStatus, string> => {
+  if (process.platform === 'darwin')
+    return { white: paimon, blue: paimonBlue, green: paimonGreen, red: paimonRed }
   if (process.platform === 'win32') {
     return {
       white: icoIcon,
@@ -619,16 +628,11 @@ const getIconPaths = (): Record<TrayIconStatus, string> => {
   }
 }
 
-// macOS 打开“在状态栏显示网速”后，托盘图标改由渲染进程把图标和文字合成一张图，主进程只负责显示。
-// 合成图此前一律按 template image 处理，macOS 只取 alpha 通道，系统代理/虚拟网卡的状态色全部丢失，
-// 也就是“显示网速时图标颜色无效”（#1143）。这里把该用哪张图、文字用什么颜色告诉渲染进程，
-// 由它连状态色一起画进去；不带状态色时保持原样，继续走 template image。
+// 彩色头像不能用 macOS 的单色 template 模式。关闭状态色时只移除角标。
 export async function getTrayTrafficStyle(): Promise<ITrayTrafficStyle> {
-  const { disableTrayIconColor = false, trayTrafficTextColor = 'auto' } = await getAppConfig()
-  const status = await getTrayIconStatus()
-  const colored = !disableTrayIconColor && status !== 'white'
-  const source = nativeImage.createFromPath(colored ? getIconPaths()[status] : templateIcon)
-  // 只缩不放：状态图标是 512px，直接丢给渲染进程既浪费又要一次性缩到 36px；模板图标本身只有 64px
+  const { disableTrayIconColor, trayTrafficTextColor = 'auto' } = await getAppConfig()
+  const status = disableTrayIconColor ? 'white' : await getTrayIconStatus()
+  const source = nativeImage.createFromPath(getIconPaths()[status])
   const icon =
     source.getSize().height > customTrayIconSize * 8
       ? source.resize({ height: customTrayIconSize * 8, quality: 'best' })
@@ -644,13 +648,13 @@ export async function getTrayTrafficStyle(): Promise<ITrayTrafficStyle> {
       ? '#ffffff'
       : trayTrafficTextColor === 'black'
         ? '#000000'
-        : colored && systemDark
+        : systemDark
           ? '#ffffff'
           : '#000000'
 
   return {
     icon: icon.isEmpty() ? '' : icon.toDataURL(),
-    colored,
+    colored: true,
     textColor
   }
 }
@@ -828,11 +832,7 @@ function setTrayImage(appConfig: IAppConfig, status: TrayIconStatus): void {
   if (process.platform === 'darwin') {
     const icon =
       (appConfig.showTraffic ? macTrafficImage : undefined) ??
-      (iconStatus === 'white'
-        ? undefined
-        : createMacTrayImage(getIconPaths()[iconStatus], false)) ??
-      createMacTrayImage(templateIcon, true) ??
-      createMacTrayImage(pngIcon, true)
+      createMacTrayImage(getIconPaths()[iconStatus], false)
     if (icon) tray.setImage(icon)
   } else {
     tray.setImage(getIconPaths()[iconStatus])

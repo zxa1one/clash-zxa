@@ -45,6 +45,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve('src/renderer/index.html'),
+          panel: resolve('src/renderer/panel.html'),
           floating: resolve('src/renderer/floating.html')
         }
       }

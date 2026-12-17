@@ -201,6 +201,7 @@ const validListenChannels = [
   'mihomoLogs',
   'mihomoConnections',
   'mihomoTraffic',
+  'panelTraffic',
   'mihomoMemory',
   'appConfigUpdated',
   'controledMihomoConfigUpdated',

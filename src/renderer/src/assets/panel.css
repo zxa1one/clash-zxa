@@ -1,0 +1,245 @@
+:root {
+  --ink: #282741;
+  --muted: #66647f;
+  --accent: #6851b7;
+  --line: #726d9b28;
+  --wash: #f6f5ff;
+  --glow: #e5e8ff;
+  --card: #ffffffcf;
+  --blue: #4375d8;
+  --violet: #9661d4;
+  --green: #179876;
+  --edge: #ffffffd9;
+}
+:root[data-theme='dark'] {
+  --ink: #f1f0ff;
+  --muted: #c3c2db;
+  --accent: #c9b9ff;
+  --line: #cec7ff29;
+  --wash: #202038;
+  --glow: #393960;
+  --card: #373753a8;
+  --blue: #8cbcff;
+  --violet: #cc9afa;
+  --green: #56d9b5;
+  --edge: #d5cffa38;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  user-select: none;
+  font:
+    14px -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+main {
+  height: 100vh;
+  overflow: auto;
+  border-radius: 19px;
+  border: 1px solid var(--edge);
+  padding: 17px 20px 12px;
+  background: radial-gradient(ellipse at 78% 0%, var(--glow), transparent 56%), var(--wash);
+  position: relative;
+  isolation: isolate;
+}
+main:before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 34px;
+  width: 149px;
+  height: 123px;
+  background:
+    url('./silver-dragon.png') center -2px/143px auto no-repeat,
+    url('./halo.svg') center -17px/137px auto no-repeat;
+  mask-image: linear-gradient(black 72%, transparent);
+}
+button {
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+  background: none;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  border-radius: 8px;
+}
+button:hover {
+  color: var(--accent);
+  background: var(--card);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+header,
+.address,
+.location,
+.target,
+.readouts,
+.open,
+.readouts span {
+  display: flex;
+  align-items: center;
+}
+header {
+  gap: 10px;
+}
+h1,
+h2 {
+  margin: 0;
+  font-weight: 750;
+}
+h1 {
+  font-size: 19px;
+}
+h2 {
+  font-size: 14px;
+  margin: 15px 0 5px;
+}
+header button {
+  margin-left: auto;
+  font-size: 16px;
+}
+.mode {
+  padding: 3px 9px;
+  font-size: 12px;
+  color: var(--accent);
+  font-weight: 600;
+  background: var(--card);
+  border-radius: 12px;
+  max-width: 95px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.address {
+  margin-top: 10px;
+  height: 26px;
+  gap: 2px;
+}
+.address strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+  font-size: 17px;
+  font-weight: 600;
+  user-select: text;
+}
+.location {
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+  white-space: nowrap;
+  max-width: 195px;
+  overflow: hidden;
+  height: 18px;
+}
+.location svg {
+  flex: none;
+}
+.traffic {
+  margin-top: 14px;
+  background: var(--card);
+  box-shadow: 0 3px 12px #4539980a;
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  padding: 13px 0 0;
+  overflow: hidden;
+}
+.readouts > div {
+  width: 50%;
+  padding-left: 17px;
+}
+.readouts > div + div {
+  border-left: 1px solid var(--line);
+}
+.readouts span {
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.readouts svg {
+  stroke-width: 2.6;
+}
+.readouts b {
+  font-size: 23px;
+  letter-spacing: -0.45px;
+  color: var(--ink);
+  font-weight: 650;
+}
+small {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: 5px;
+}
+.down {
+  color: var(--blue);
+}
+.up {
+  color: var(--violet);
+}
+.chart {
+  display: block;
+  width: 100%;
+  height: 68px;
+  margin-top: 4px;
+}
+.target {
+  height: 35px;
+  gap: 10px;
+  font-size: 13.5px;
+}
+.target svg {
+  width: 17px;
+  height: 17px;
+}
+.target span {
+  margin-left: auto;
+  font-weight: 500;
+}
+.bars {
+  display: flex;
+  gap: 2px;
+  align-items: end;
+  color: var(--green);
+}
+.bars i {
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.level-2,
+.level-1 {
+  color: #e1983c;
+}
+.level-0 {
+  color: var(--muted);
+}
+.open {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  margin-top: 13px;
+  padding: 14px 0 4px;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.open:hover {
+  background: none;
+  text-decoration: underline;
+}

@@ -5,6 +5,7 @@ import { app } from 'electron'
 import { getAppConfig, getControledMihomoConfig, manageSmartOverride } from '../config'
 import { isLocalProfile } from '../../shared/local-config'
 import { mainWindow } from '../window'
+import { recordPanelTraffic } from '../resolve/networkPanel'
 import { tray } from '../resolve/tray'
 import { calcTraffic } from '../utils/calc'
 import { floatingWindow } from '../resolve/floatingWindow'
@@ -530,6 +531,7 @@ const mihomoTraffic = async (): Promise<void> => {
       // JSON.parse 必须放在 try 内：内核发来非 JSON 帧时，旧实现会在 async 回调里
       // 抛出并变成未捕获的 Promise rejection（其余三条流都已在 try 内解析）。
       const json = JSON.parse(data) as IMihomoTrafficInfo
+      if (process.platform === 'darwin') recordPanelTraffic(json)
       mainWindow?.webContents.send('mihomoTraffic', json)
       if (process.platform !== 'linux') {
         tray?.setToolTip(
