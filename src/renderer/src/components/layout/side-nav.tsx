@@ -5,6 +5,7 @@ import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { version } from '@renderer/utils/init'
 import { SECTIONS, getSectionByPath } from '@renderer/utils/sections'
 import { markInitialContentPartReady } from '@renderer/utils/startup'
+import { motion, useReducedMotion } from 'motion/react'
 import { Key, useEffect, useLayoutEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FiArrowDown, FiArrowUp, FiChevronDown, FiMonitor, FiMoon, FiSun } from 'react-icons/fi'
@@ -86,6 +87,7 @@ const SideNav: React.FC = () => {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  const reduceMotion = useReducedMotion()
   const activeSection = getSectionByPath(pathname)
 
   useLayoutEffect(() => {
@@ -112,6 +114,14 @@ const SideNav: React.FC = () => {
                 aria-expanded={section.tabs ? on : undefined}
                 onClick={() => navigate(section.path)}
               >
+                {on && (
+                  <motion.i
+                    aria-hidden="true"
+                    className="silver-selection"
+                    layoutId={reduceMotion ? undefined : 'section-marker'}
+                    transition={{ type: 'spring', stiffness: 460, damping: 37 }}
+                  />
+                )}
                 <Icon aria-hidden="true" />
                 <span>{t(section.labelKey)}</span>
                 {section.tabs && <FiChevronDown className="silver-chevron" />}

@@ -30,6 +30,7 @@
 body {
   margin: 0;
   user-select: none;
+  -webkit-font-smoothing: antialiased;
   font:
     14px -apple-system,
     BlinkMacSystemFont,
@@ -242,4 +243,74 @@ small {
 .open:hover {
   background: none;
   text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  main {
+    transform-origin: top center;
+    animation: unfold 0.26s cubic-bezier(0.2, 0.82, 0.25, 1) backwards;
+  }
+  .chart {
+    animation: draw-chart 0.58s cubic-bezier(0.22, 0.7, 0.24, 1) 0.085s backwards;
+  }
+  .chart g path {
+    transition: d 0.38s ease-out;
+  }
+  .target {
+    animation: row-in 0.28s ease-out 0.09s backwards;
+  }
+  .target:nth-of-type(2) {
+    animation-delay: 0.13s;
+  }
+  .target:nth-of-type(3) {
+    animation-delay: 0.17s;
+  }
+  .bars i {
+    transition:
+      opacity 0.25s,
+      background-color 0.25s;
+  }
+  button {
+    transition:
+      background-color 0.16s,
+      color 0.16s,
+      scale 0.15s;
+  }
+  button:active {
+    scale: 0.95;
+  }
+  header button:disabled svg {
+    animation: refresh 1s linear infinite;
+  }
+  .open svg {
+    transition: translate 0.2s;
+  }
+  .open:hover svg {
+    translate: 2px -2px;
+  }
+}
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+}
+@keyframes draw-chart {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes refresh {
+  to {
+    transform: rotate(360deg);
+  }
 }

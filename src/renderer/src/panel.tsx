@@ -181,7 +181,7 @@ function Panel({ provider, mode }: { provider: IPProvider; mode?: string }): Rea
         {masked ? '—' : location || ip?.org || '—'}
       </div>
       <Traffic />
-      <section className="delays">
+      <section className="delays" aria-busy={pending}>
         <h2>{t('network.latency.title')}</h2>
         {DEFAULT_LATENCY_TARGETS.map(({ name }, i) => {
           const ms = latency[i]

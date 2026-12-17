@@ -11,6 +11,7 @@ import {
   updateTrayIcon,
   updateTrayIconImmediate
 } from '@renderer/utils/ipc'
+import { motion, useReducedMotion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 import { AiOutlineGlobal } from 'react-icons/ai'
 import { FiChevronRight, FiCheck, FiZap } from 'react-icons/fi'
@@ -78,6 +79,7 @@ const ToggleCard = (props: ToggleCardProps): React.JSX.Element => {
 
 const ModePage: React.FC = () => {
   const { t } = useTranslation()
+  const reduceMotion = useReducedMotion()
   const { appConfig, patchAppConfig } = useAppConfig()
   const { controledMihomoConfig, patchControledMihomoConfig } = useControledMihomoConfig()
   const { mutate: mutateGroups } = useGroups()
@@ -232,6 +234,14 @@ const ModePage: React.FC = () => {
                   aria-pressed={on}
                   onClick={() => onChangeMode(item.id)}
                 >
+                  {on && (
+                    <motion.div
+                      aria-hidden="true"
+                      className="silver-selection"
+                      layoutId={reduceMotion ? undefined : 'mode-marker'}
+                      transition={{ type: 'spring', stiffness: 520, damping: 38 }}
+                    />
+                  )}
                   <span>
                     {item.icon}
                     {t(`outbound.modes.${item.id}`)}
