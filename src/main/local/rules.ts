@@ -27,7 +27,15 @@ export function changeLocalRules(
   if (!isDeepStrictEqual(rules, expected))
     throw new Error('规则列表已变化，或草稿尚未发布，请刷新或先处理规则草稿')
   let next = [...rules]
-  if (change.action === 'reorder') {
+  if (change.action === 'replace') {
+    if (
+      !Array.isArray(change.rules) ||
+      !change.rules.length ||
+      change.rules.some((s) => typeof s !== 'string' || !s.trim() || /[\r\n]/.test(s))
+    )
+      throw new Error('规则必须是单行非空字符串')
+    next = change.rules
+  } else if (change.action === 'reorder') {
     const order = change.order
     if (
       !Array.isArray(order) ||

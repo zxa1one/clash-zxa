@@ -18,6 +18,7 @@ import { useActiveProfile } from '@renderer/hooks/use-active-profile'
 import {
   getImageDataURL,
   mihomoChangeProxy,
+  mihomoUnfixedProxy,
   mihomoCloseAllConnections,
   mihomoProxyDelay,
   getLocalConfig,
@@ -69,6 +70,7 @@ import GroupEditorModal from '@renderer/components/proxies/group-editor-modal'
 import DeleteResourceButton from '@renderer/components/local/delete-resource-button'
 import SortableGroup from '@renderer/components/proxies/sortable-group'
 import { toast } from '@renderer/components/base/toast'
+import { switchPolicy } from '../../../shared/stability'
 import type { LocalObject } from '../../../shared/local-config'
 
 const GROUP_EXPAND_STATE_KEY = 'proxy_group_expand_state'
@@ -277,12 +279,11 @@ const Proxies: React.FC = () => {
   const {
     proxyDisplayMode = 'simple',
     proxyDisplayOrder = 'default',
-    autoCloseConnection = true,
-    autoCloseConnectionOnlyGroup = false,
     proxyCols = 'auto',
     delayTestConcurrency = 50
   } = appConfig || {}
 
+  const policy = switchPolicy(appConfig ?? {})
   const pageRef = useRef<HTMLDivElement>(null)
   const [autoCols, setAutoCols] = useState(2)
   const cols = proxyCols === 'auto' ? autoCols : Number(proxyCols)
@@ -379,13 +380,14 @@ const Proxies: React.FC = () => {
 
   const onChangeProxy = useCallback(
     async (group: string, proxy: string): Promise<void> => {
+      if (groups.some((g) => g.name === group && g.type === 'Selector' && g.now === proxy)) return
       await mihomoChangeProxy(group, proxy)
-      if (autoCloseConnection) {
-        await mihomoCloseAllConnections(autoCloseConnectionOnlyGroup ? group : undefined)
+      if (policy !== 'keep') {
+        await mihomoCloseAllConnections(policy === 'group' ? group : undefined)
       }
       mutate()
     },
-    [autoCloseConnection, autoCloseConnectionOnlyGroup, mutate]
+    [policy, mutate, groups]
   )
 
   const onProxyDelay = useCallback(
@@ -570,6 +572,8 @@ const Proxies: React.FC = () => {
           })
           .catch(() => {})
       }
+      const view = editing ? undefined : groups[index]?.view
+      const fixedGroup = view?.fixedGroup
       return groups[index] ? (
         <div
           className={`w-full pt-2 ${index === groupCounts.length - 1 && (editing || !isOpen[index]) ? 'pb-2' : ''} px-2`}
@@ -608,17 +612,32 @@ const Proxies: React.FC = () => {
                   <div className="flex min-w-0 flex-col h-full">
                     <div className="text-ellipsis overflow-hidden whitespace-nowrap leading-tight text-md flex-5 flex items-center">
                       <span title={groups[index].name} className="flag-emoji inline-block truncate">
-                        {groups[index].name}
+                        {view?.name ?? groups[index].name}
                       </span>
                     </div>
                     <div className="text-ellipsis overflow-hidden whitespace-nowrap text-[13px] text-foreground-500 leading-tight flex-3 flex items-center">
-                      <span>{groups[index].type}</span>
+                      <span className="shrink-0">
+                        {view
+                          ? t(view.auto ? 'proxies.autoRoute' : 'proxies.manualRoute') + ' ·'
+                          : groups[index].type}
+                      </span>
                       <span
                         title={groups[index].now}
                         className="flag-emoji ml-1 inline-block truncate"
                       >
-                        {groups[index].now}
+                        {view?.leaf ?? groups[index].now}
                       </span>
+                      {view?.region && (
+                        <span
+                          className={`shrink-0 ml-2 text-xs ${view.region === 'match' ? 'text-success-600' : 'text-warning-600'}`}
+                        >
+                          {t(
+                            view.region === 'match'
+                              ? 'proxies.regionMatch'
+                              : 'proxies.regionMismatch'
+                          )}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -658,6 +677,21 @@ const Proxies: React.FC = () => {
                       </>
                     ) : (
                       <>
+                        {fixedGroup && (
+                          <Button
+                            size="sm"
+                            variant="light"
+                            color="primary"
+                            title={t('proxies.unpin') + ' · ' + (view?.preferred ?? '')}
+                            aria-label={t('proxies.unpin') + ' · ' + (view?.preferred ?? '')}
+                            onPress={async () => {
+                              await mihomoUnfixedProxy(fixedGroup)
+                              await mutate()
+                            }}
+                          >
+                            {t('proxies.unpin')}
+                          </Button>
+                        )}
                         {proxyDisplayMode === 'full' && (
                           <Chip size="sm" className="my-1 mr-2">
                             {/* 搜索时显示过滤后的节点数，显示总数会让人以为筛选没生效（#332） */}

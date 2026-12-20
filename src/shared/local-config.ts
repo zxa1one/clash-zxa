@@ -141,6 +141,7 @@ export interface LocalProxyGroupEditor {
 }
 
 export interface LocalRuleEditor {
+  groups: string[]
   rules: string[]
   ruleProviders: Record<string, LocalObject>
   outbounds: string[]
@@ -148,6 +149,7 @@ export interface LocalRuleEditor {
 }
 
 export type LocalRuleChange =
+  | { action: 'replace'; rules: string[] }
   | { action: 'add'; value: string; index: number }
   | { action: 'edit'; value: string; index: number }
   | { action: 'remove'; index: number }

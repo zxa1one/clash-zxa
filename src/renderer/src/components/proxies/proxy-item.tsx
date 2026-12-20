@@ -4,6 +4,14 @@ import React, { useMemo, useState, useCallback } from 'react'
 import { FaMapPin } from 'react-icons/fa6'
 import { useTranslation } from 'react-i18next'
 import { KeyedMutator } from 'swr'
+import {
+  googleAuto,
+  pandaGoogleAuto,
+  pandaLatency,
+  publicAuto,
+  relayAuto
+} from '../../../../shared/stability'
+import { exitRoutes } from '../../../../shared/network-exits'
 
 interface Props {
   mutateProxies: KeyedMutator<IMihomoMixedGroup[]>
@@ -46,6 +54,22 @@ const ProxyItemBase: React.FC<Props> = (props) => {
   const [loading, setLoading] = useState(false)
 
   const isLoading = loading || isGroupTesting
+  const label =
+    group.view &&
+    'all' in proxy &&
+    [
+      publicAuto,
+      relayAuto,
+      googleAuto,
+      pandaGoogleAuto,
+      ...(group.name === exitRoutes.google.policy ? [] : [pandaLatency]),
+      '♻️ 自动选择 · 家宽原生',
+      '♻️ 自动选择 · 视频下载'
+    ].includes(proxy.name)
+      ? '♻️ ' + t('proxies.autoRoute') + ' · ' + proxy.now
+      : group.view && group.name === exitRoutes.google.policy && proxy.name === pandaLatency
+        ? t('proxies.pandaLatency')
+        : proxy.name
 
   const delayText = useMemo(() => {
     if (delay === -1) return t('proxies.delay.test')
@@ -85,7 +109,7 @@ const ProxyItemBase: React.FC<Props> = (props) => {
             <div className="flex justify-between items-center pl-1">
               <div className="text-ellipsis overflow-hidden whitespace-nowrap">
                 <div className="flag-emoji inline" title={proxy.name}>
-                  {proxy.name}
+                  {label}
                 </div>
               </div>
               {fixed && (
@@ -138,7 +162,7 @@ const ProxyItemBase: React.FC<Props> = (props) => {
           <div className="flex justify-between items-center pl-1">
             <div className="text-ellipsis overflow-hidden whitespace-nowrap">
               <div className="flag-emoji inline" title={proxy.name}>
-                {proxy.name}
+                {label}
               </div>
             </div>
             <div className="flex justify-end">
@@ -180,6 +204,10 @@ const ProxyItem = React.memo(ProxyItemBase, (prevProps, nextProps) => {
   // 必要时重新渲染
   return (
     prevProps.proxy.name === nextProps.proxy.name &&
+    prevProps.group.name === nextProps.group.name &&
+    prevProps.group.view?.name === nextProps.group.view?.name &&
+    (!('now' in prevProps.proxy) ||
+      ('now' in nextProps.proxy && prevProps.proxy.now === nextProps.proxy.now)) &&
     prevProps.proxy.history === nextProps.proxy.history &&
     prevProps.selected === nextProps.selected &&
     prevProps.proxyDisplayMode === nextProps.proxyDisplayMode &&

@@ -5,6 +5,14 @@ const base = parse(readFileSync(new URL('./electron-builder.yml', import.meta.ur
 
 export default {
   ...base,
+  ...(process.env.ZXA_STABILITY_CORE === '1'
+    ? {
+        extraResources: [
+          { from: './extra/', to: '', filter: ['**/*', '!sidecar/mihomo'] },
+          { from: './dist/stability/mihomo', to: 'sidecar/mihomo' }
+        ]
+      }
+    : {}),
   appId: 'party.mihomo.zxa',
   productName: 'Clash ZXA',
   protocols: [

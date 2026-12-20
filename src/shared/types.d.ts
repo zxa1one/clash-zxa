@@ -183,6 +183,7 @@ interface IMihomoProxy {
 }
 
 interface IMihomoGroup {
+  zxa?: import('./stability').StabilityStats
   alive: boolean
   all: string[]
   extra: Record<string, { alive: boolean; history: IMihomoHistory[] }>
@@ -205,6 +206,14 @@ interface IMihomoProxies {
 }
 
 interface IMihomoMixedGroup extends IMihomoGroup {
+  view?: {
+    name: string
+    leaf: string
+    auto: boolean
+    fixedGroup?: string
+    preferred?: string
+    region?: 'match' | 'mismatch'
+  }
   all: (IMihomoProxy | IMihomoGroup)[]
 }
 
@@ -283,6 +292,8 @@ interface ISmartModelStatus {
 }
 
 interface IAppConfig {
+  nodeSwitchPolicy?: import('./stability').ConnectionPolicy | 'inherit'
+  stabilityProfiles?: Record<string, { enabled?: boolean; tcp?: boolean }>
   mcpEnabled?: boolean
   mcpPort?: number
   mcpToken?: string

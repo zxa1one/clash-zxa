@@ -3,6 +3,7 @@ import axios, { AxiosInstance } from 'axios'
 import WebSocket from 'ws'
 import { app } from 'electron'
 import { getAppConfig, getControledMihomoConfig, manageSmartOverride } from '../config'
+import { exitRoutes } from '../../shared/network-exits'
 import { isLocalProfile } from '../../shared/local-config'
 import { mainWindow } from '../window'
 import { recordPanelTraffic } from '../resolve/networkPanel'
@@ -12,6 +13,8 @@ import { floatingWindow } from '../resolve/floatingWindow'
 import { recordTrafficUsage } from '../traffic/recorder'
 import { createLogger } from '../utils/logger'
 import { mihomoWorkConfigPath } from '../utils/dirs'
+import { ConfigConnectionGuard, verifiedSelection } from './configConnection'
+import { groupView } from './groupView'
 import { generateProfile, getRuntimeConfig } from './factory'
 import { syncControlDnsAfterApply } from './dnsOverrideGuard'
 import { getMihomoIpcPath, hasCoreProcess, restartCore } from './manager'
@@ -265,6 +268,11 @@ export const mihomoRulesDisable = async (rules: Record<string, boolean>): Promis
   return await instance.patch('/rules/disable', rules)
 }
 
+export async function activeConnections(): Promise<IMihomoConnectionDetail[]> {
+  const instance = await getAxios()
+  return ((await instance.get('/connections')) as IMihomoConnectionsInfo).connections ?? []
+}
+
 export const mihomoProxies = async (): Promise<IMihomoProxies> => {
   const instance = await getAxios()
   const proxies = (await instance.get('/proxies')) as IMihomoProxies
@@ -364,7 +372,7 @@ export const mihomoGroups = async (includeHidden = false): Promise<IMihomoMixedG
     const global = groups.findIndex((group) => group.name === 'GLOBAL')
     if (global > 0) groups.unshift(groups.splice(global, 1)[0])
   }
-  return groups
+  return groupView(groups, proxies.proxies, !includeHidden && mode === 'rule')
 }
 
 export const mihomoProxyProviders = async (): Promise<IMihomoProxyProviders> => {
@@ -654,6 +662,26 @@ const mihomoConnections = async (): Promise<void> => {
 
   const { ws } = createMihomoWebSocket('/connections')
   connectionsStream.ws = ws
+  const guard = new ConfigConnectionGuard()
+  const current = (): boolean => isCurrentStream(connectionsStream, generation)
+  const route = async (group: string): Promise<string | undefined> => {
+    const cfg = await getRuntimeConfig()
+    if (
+      !cfg?.['proxy-groups']?.some(
+        (g: { name: string; 'zxa-exit-check'?: boolean }) =>
+          g.name === group && g['zxa-exit-check'] === true
+      ) ||
+      ((await getControledMihomoConfig()).mode ?? 'rule') !== 'rule'
+    )
+      return
+    const instance = await getAxios()
+    const one = (name: string): Promise<IMihomoGroup> =>
+      instance.get<never, IMihomoGroup>('/proxies/' + encodeURIComponent(name), { timeout: 1500 })
+    const [outer, inner] = await Promise.all([one(exitRoutes.google.policy), one(group)])
+    if (cfg !== (await getRuntimeConfig())) return
+    return verifiedSelection(group, outer, inner)
+  }
+  const io = { current, route, connections: activeConnections, close: mihomoCloseConnection }
 
   ws.onmessage = (e): void => {
     if (!isCurrentStream(connectionsStream, generation)) return
@@ -663,6 +691,8 @@ const mihomoConnections = async (): Promise<void> => {
     try {
       const info = JSON.parse(data) as IMihomoConnectionsInfo
       recordTrafficUsage(info)
+      if (process.platform === 'darwin')
+        void guard.sample(info.connections ?? [], io, performance.now())
       if (__LEGACY_BUILD__ || mainWindow?.isVisible()) {
         mainWindow?.webContents.send('mihomoConnections', info)
       }

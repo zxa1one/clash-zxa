@@ -1,4 +1,5 @@
-export type IPProvider = 'ip.sb' | 'ipwho.is' | 'ipapi.is' | 'internetdata'
+import type { IPProvider } from '../../../shared/network-exits'
+export { IP_ENDPOINTS, type IPProvider } from '../../../shared/network-exits'
 
 export interface IPInfo {
   ip: string
@@ -14,13 +15,6 @@ export interface IPInfo {
   timezone?: string
   latitude?: number
   longitude?: number
-}
-
-export const IP_ENDPOINTS: Record<IPProvider, string> = {
-  'ip.sb': 'https://api.ip.sb/geoip',
-  'ipwho.is': 'https://ipwho.is/',
-  'ipapi.is': 'https://api.ipapi.is/',
-  internetdata: 'https://api.internetdata.io/myip'
 }
 
 export function parseProvider(provider: IPProvider, data: Record<string, unknown>): IPInfo {

@@ -14,7 +14,24 @@ permissions: write-all
 jobs:
   cleanup-dev-release:
     runs-on: ubuntu-latest
+    outputs:
+      mac_prebuilt: ${{ steps.mac-assets.outputs.ready }}
     steps:
+      # Preserve the tested Mac installer when both assets were staged before tagging.
+      - name: Check for verified macOS release assets
+        id: mac-assets
+        if: github.repository == 'zxa1one/clash-zxa' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          base="clash-zxa-macos-${GITHUB_REF_NAME#v}-arm64"
+          ready=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -sr --arg tag "$GITHUB_REF_NAME" --arg base "$base" '
+              any(.[][] | select(.tag_name == $tag);
+                [.assets[] | select(.state == "uploaded" and .size > 0) | .name] as $names |
+                ($names | index($base + ".pkg") != null and index($base + ".dmg") != null))')
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
       - name: Delete Dev Release Assets
         if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
@@ -150,8 +167,14 @@ jobs:
             dist/*setup.exe
             dist/*portable.7z
           if-no-files-found: error
+      - name: Add installer to the staged ZXA release
+        if: github.event_name == 'push' && needs.cleanup-dev-release.outputs.mac_prebuilt == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/clash-zxa-windows-*-x64-setup.exe --repo "$GITHUB_REPOSITORY"
       - name: Publish Release
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && needs.cleanup-dev-release.outputs.mac_prebuilt != 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: dist/clash-zxa-windows-*-x64-setup.exe
@@ -312,8 +335,14 @@ jobs:
             dist/*.pkg.tar.zst
             dist/*.tar.gz
           if-no-files-found: error
+      - name: Add installer to the staged ZXA release
+        if: github.event_name == 'push' && needs.cleanup-dev-release.outputs.mac_prebuilt == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/clash-zxa-linux-*-amd64.deb --repo "$GITHUB_REPOSITORY"
       - name: Publish Release
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && needs.cleanup-dev-release.outputs.mac_prebuilt != 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: dist/clash-zxa-linux-*-amd64.deb
@@ -336,7 +365,7 @@ jobs:
 
   macos:
     needs: [cleanup-dev-release]
-    if: always() && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    if: needs.cleanup-dev-release.outputs.mac_prebuilt != 'true' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       matrix:
@@ -367,6 +396,12 @@ jobs:
           npm_config_arch: ${{ matrix.arch }}
           npm_config_target_arch: ${{ matrix.arch }}
         run: pnpm prepare --${{ matrix.arch }}
+      - name: Set up Go for the ZXA release core
+        if: github.repository == 'zxa1one/clash-zxa' && github.event_name == 'push'
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.12'
+          cache: false
       - name: Import Developer ID application certificate
         if: github.repository == 'mihomo-party-org/clash-party'
         shell: bash
@@ -415,7 +450,11 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           chmod +x build/pkg-scripts/postinstall build/pkg-scripts/preinstall
-          pnpm build:mac --${{ matrix.arch }}
+          if [[ "$GITHUB_REPOSITORY" == 'zxa1one/clash-zxa' && "$GITHUB_EVENT_NAME" == push ]]; then
+            pnpm run build:mac:stability --${{ matrix.arch }}
+          else
+            pnpm build:mac --${{ matrix.arch }}
+          fi
       - name: Setup temporary installer signing keychain
         if: github.repository == 'mihomo-party-org/clash-party'
         uses: apple-actions/import-codesign-certs@v6
@@ -449,6 +488,9 @@ jobs:
           pkgutil --expand-full "${packages[0]}" "$expanded"
           component="$expanded/party.mihomo.zxa.pkg"
           resources="$component/Payload/Clash ZXA.app/Contents/Resources"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            cmp dist/stability/mihomo "$resources/sidecar/mihomo"
+          fi
           cmp build/pkg-scripts-zxa/postinstall "$component/Scripts/postinstall"
           test ! -e "$component/Scripts/preinstall"
           for core in mihomo mihomo-alpha mihomo-smart; do

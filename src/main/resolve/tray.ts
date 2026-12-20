@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import { extname, join } from 'path'
 import { app, dialog, ipcMain, Menu, nativeImage, shell, systemPreferences, Tray } from 'electron'
 import { t } from 'i18next'
+import { switchPolicy } from '../../shared/stability'
 import {
   changeCurrentProfile,
   getAppConfig,
@@ -71,11 +72,10 @@ export const buildContextMenu = async (): Promise<Menu> => {
   )
 
   const { mode, tun } = await getControledMihomoConfig()
+  const settings = await getAppConfig()
   const {
     sysProxy,
     envType = process.platform === 'win32' ? ['powershell'] : ['bash'],
-    autoCloseConnection,
-    autoCloseConnectionOnlyGroup = false,
     proxyInTray = true,
     showCurrentProxyInTray = false,
     trayProxyGroupStyle = 'default',
@@ -88,13 +88,16 @@ export const buildContextMenu = async (): Promise<Menu> => {
     directModeShortcut = '',
     quitWithoutCoreShortcut = '',
     restartAppShortcut = ''
-  } = await getAppConfig()
+  } = settings
   let groupsMenu: Electron.MenuItemConstructorOptions[] = []
   if (proxyInTray && process.platform !== 'linux') {
     try {
       const groups = await mihomoGroups()
       const groupItems: Electron.MenuItemConstructorOptions[] = groups.map((group) => {
-        const groupLabel = showCurrentProxyInTray ? `${group.name} | ${group.now}` : group.name
+        const title = group.view?.name ?? group.name
+        const groupLabel = showCurrentProxyInTray
+          ? `${title} | ${group.view?.leaf ?? group.now}`
+          : title
 
         return {
           id: group.name,
@@ -132,11 +135,11 @@ export const buildContextMenu = async (): Promise<Menu> => {
                 type: 'radio' as const,
                 checked: proxy.name === group.now,
                 click: async (): Promise<void> => {
+                  if (group.type === 'Selector' && proxy.name === group.now) return
                   await mihomoChangeProxy(group.name, proxy.name)
-                  if (autoCloseConnection) {
-                    await mihomoCloseAllConnections(
-                      autoCloseConnectionOnlyGroup ? group.name : undefined
-                    )
+                  const policy = switchPolicy(await getAppConfig())
+                  if (policy !== 'keep') {
+                    await mihomoCloseAllConnections(policy === 'group' ? group.name : undefined)
                   }
                 }
               }

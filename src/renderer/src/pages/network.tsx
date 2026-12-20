@@ -1,6 +1,6 @@
 import BasePage from '@renderer/components/base/base-page'
 import NetworkTopologyCard from '@renderer/components/network/network-topology'
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import React, { useState, useEffect, useEffectEvent, useCallback, useMemo, useRef } from 'react'
 import { Button, Select, SelectItem, Chip, Tooltip, Input } from '@heroui/react'
 import {
   DndContext,
@@ -23,7 +23,7 @@ import {
 } from 'react-icons/io5'
 import { IoMdGlobe, IoMdPulse } from 'react-icons/io'
 import { useTranslation } from 'react-i18next'
-import { fetchIPInfo, measureLatency } from '@renderer/utils/ipc'
+import { fetchIPInfo, fetchNetworkExit, measureLatency } from '@renderer/utils/ipc'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import {
   type IPProvider,
@@ -32,6 +32,7 @@ import {
   DEFAULT_LATENCY_TARGETS,
   parseProvider
 } from '@renderer/utils/network-info'
+import { exitKeys, type ExitKey, type ExitResult } from '../../../shared/network-exits'
 import { DEFAULT_NETWORK_INFO_CARD_ORDER } from '../../../shared/appConfig'
 
 const CountryFlag: React.FC<{ code?: string; className?: string }> = ({ code, className }) => {
@@ -198,11 +199,20 @@ const IPPage: React.FC = () => {
     (appConfig?.networkIPProvider as IPProvider) ?? 'ip.sb'
   )
   const fetchIdRef = useRef(0)
-  const [ipInfo, setIpInfo] = useState<IPInfo | null>(null)
+  const [exits, setExits] = useState<Partial<Record<ExitKey, ExitResult>>>({})
+  const [selected, setSelected] = useState<ExitKey>('public')
+  const [legacy, setLegacy] = useState(false)
+  const [includeLocal, setIncludeLocal] = useState(false)
+  const parsed = (result?: ExitResult): IPInfo | null => {
+    if (!result?.data) return null
+    const info = parseProvider(provider, result.data)
+    return info.ip ? info : null
+  }
+  const ipInfo = parsed(exits[selected])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
-  const [hidden, setHidden] = useState(false)
+  const [hidden, setHidden] = useState(true)
   const [isAddingLatencyTarget, setIsAddingLatencyTarget] = useState(false)
   const [customLatencyName, setCustomLatencyName] = useState('')
   const [customLatencyUrl, setCustomLatencyUrl] = useState('')
@@ -381,31 +391,64 @@ const IPPage: React.FC = () => {
   })()
 
   const fetchIP = useCallback(
-    async (p?: IPProvider) => {
-      const target = p ?? provider
-      const currentFetchId = ++fetchIdRef.current
+    async (target: IPProvider = provider, local = includeLocal) => {
+      const id = ++fetchIdRef.current
       setLoading(true)
       setError(null)
+      setExits({})
+      setHidden(true)
+      setCopied(false)
       try {
-        const data = await fetchIPInfo(IP_ENDPOINTS[target])
-        if (currentFetchId !== fetchIdRef.current) return
-        setIpInfo(parseProvider(target, data as Record<string, unknown>))
-      } catch (e) {
-        if (currentFetchId !== fetchIdRef.current) return
-        setError(e instanceof Error ? e.message : t('network.fetchFailed'))
-        setIpInfo(null)
-      } finally {
-        if (currentFetchId === fetchIdRef.current) {
-          setLoading(false)
+        const query = async (key: ExitKey): Promise<ExitResult> => {
+          try {
+            return await fetchNetworkExit(key, target)
+          } catch {
+            return { status: 'failed' }
+          }
         }
+        const results: Partial<Record<ExitKey, ExitResult>> = {}
+        await Promise.all(
+          exitKeys.map(async (key) => {
+            if (key === 'local' && !local) return
+            const result = await query(key)
+            if (result.status !== 'unavailable') results[key] = result
+          })
+        )
+        if (id !== fetchIdRef.current) return
+        if (!results.public && !results.google) {
+          setLegacy(true)
+          setSelected('public')
+          const data = (await fetchIPInfo(IP_ENDPOINTS[target])) as Record<string, unknown>
+          if (id === fetchIdRef.current) setExits({ public: { status: 'ok', data } })
+        } else {
+          setLegacy(false)
+          setSelected((key) => (results[key] ? key : 'public'))
+          setExits(results)
+        }
+      } catch {
+        if (id === fetchIdRef.current) setError(t('network.fetchFailed'))
+      } finally {
+        if (id === fetchIdRef.current) setLoading(false)
       }
     },
-    [provider, t]
+    [provider, includeLocal, t]
   )
 
+  const resetExits = useEffectEvent(() => {
+    setIncludeLocal(false)
+    setSelected('public')
+    void fetchIP(provider, false)
+  })
+  const invalidateExits = useEffectEvent(() => {
+    ++fetchIdRef.current
+  })
   useEffect(() => {
-    fetchIP()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    resetExits()
+    const unsubscribe = window.electron.ipcRenderer.on('groupsUpdated', () => resetExits())
+    return () => {
+      invalidateExits()
+      unsubscribe()
+    }
   }, [])
 
   const handleCopy = useCallback(() => {
@@ -434,11 +477,14 @@ const IPPage: React.FC = () => {
                       <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
                         <IoMdGlobe size={18} />
                       </div>
-                      <h3 className="text-[15px] font-semibold">{t('network.ipCard.title')}</h3>
+                      <h3 className="text-[15px] font-semibold">
+                        {t(legacy ? 'network.ipCard.title' : 'network.exits.title')}
+                      </h3>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Select
                         size="sm"
+                        aria-label={t('network.exits.provider')}
                         className="w-28"
                         selectedKeys={[provider]}
                         onSelectionChange={(keys) => {
@@ -467,6 +513,64 @@ const IPPage: React.FC = () => {
                     </div>
                   </div>
 
+                  {!legacy && (
+                    <div className="mb-4">
+                      <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2">
+                        {exitKeys.map((key) => {
+                          const route = exits[key]
+                          if (!route && key !== 'local' && key !== 'public' && key !== 'google')
+                            return null
+                          const info = parsed(route)
+                          const manual = key === 'local' && !includeLocal
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              disabled={loading && manual}
+                              aria-pressed={key === selected}
+                              title={manual ? t('network.exits.consent') : route?.node}
+                              onClick={() => {
+                                setSelected(key)
+                                setCopied(false)
+                                setHidden(true)
+                                if (manual) {
+                                  setIncludeLocal(true)
+                                  void fetchIP(provider, true)
+                                }
+                              }}
+                              className={`min-w-0 rounded-xl border px-3 py-2.5 text-left transition-colors ${key === selected ? 'border-primary/60 bg-primary/15' : 'border-foreground/10 bg-foreground/[0.03] hover:bg-foreground/10'}`}
+                            >
+                              <div className="truncate text-xs font-medium text-foreground/70">
+                                {t('network.exits.' + key)}
+                              </div>
+                              <div className="my-1 flex min-h-6 items-center gap-1.5 text-sm font-semibold">
+                                {info && <CountryFlag code={info.countryCode} />}
+                                <span className="truncate">
+                                  {manual
+                                    ? t('network.exits.check')
+                                    : loading
+                                      ? '…'
+                                      : info?.country ||
+                                        info?.countryCode ||
+                                        t('network.exits.failed')}
+                                </span>
+                              </div>
+                              <div className="truncate text-xs text-foreground/60">
+                                {manual
+                                  ? t('network.exits.optional')
+                                  : key === 'local'
+                                    ? 'DIRECT'
+                                    : route?.node || '—'}
+                              </div>
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <p className="mt-2 text-xs leading-5 text-foreground/60">
+                        {t(selected === 'local' ? 'network.exits.consent' : 'network.exits.hint')}
+                      </p>
+                    </div>
+                  )}
                   {/* 加载中 */}
                   {loading && !ipInfo && (
                     <div className="flex justify-center py-6">
@@ -494,6 +598,7 @@ const IPPage: React.FC = () => {
                             {hidden ? '••••••••••••••' : ipInfo.ip}
                           </span>
                           <button
+                            aria-label={t('network.exits.mask')}
                             onClick={() => setHidden((h) => !h)}
                             className="shrink-0 text-primary/60 hover:text-primary transition-colors"
                           >
@@ -528,13 +633,15 @@ const IPPage: React.FC = () => {
                       {ipInfo.timezone && (
                         <InfoRow label={t('network.timezone')} value={ipInfo.timezone} />
                       )}
-                      {ipInfo.latitude != null && ipInfo.longitude != null && (
-                        <InfoRow
-                          label={t('network.coordinates')}
-                          value={`${ipInfo.latitude.toFixed(4)}, ${ipInfo.longitude.toFixed(4)}`}
-                          mono
-                        />
-                      )}
+                      {!hidden &&
+                        typeof ipInfo.latitude === 'number' &&
+                        typeof ipInfo.longitude === 'number' && (
+                          <InfoRow
+                            label={t('network.coordinates')}
+                            value={`${ipInfo.latitude.toFixed(4)}, ${ipInfo.longitude.toFixed(4)}`}
+                            mono
+                          />
+                        )}
                       {ipInfo.asn != null && <InfoRow label="ASN" value={`AS${ipInfo.asn}`} mono />}
                       {ipInfo.org && (
                         <InfoRow label={t('network.organization')} value={ipInfo.org} />
@@ -585,7 +692,7 @@ const IPPage: React.FC = () => {
 
                   {!loading && !error && !ipInfo && (
                     <div className="py-6 text-center text-sm text-foreground/50">
-                      {t('network.noData')}
+                      {t(legacy ? 'network.noData' : 'network.exits.unverified')}
                     </div>
                   )}
                 </div>

@@ -1,0 +1,2075 @@
+diff --git a/adapter/outbound/entry_affinity.go b/adapter/outbound/entry_affinity.go
+new file mode 100644
+index 0000000..9be4305
+--- /dev/null
++++ b/adapter/outbound/entry_affinity.go
+@@ -0,0 +1,98 @@
++package outbound
++
++import (
++	"context"
++	"net/netip"
++	"sync/atomic"
++	"time"
++
++	"github.com/metacubex/mihomo/common/zxapath"
++)
++
++// One short-lived affinity per verified TUIC adapter. Do not share addresses
++// across nodes, reloads or changes of default route. The gate covers only QUIC
++// handshakes, never a user stream. A failed handshake consumes one attempt,
++// invalidates the hint and leaves failover to the original group budget.
++type entryLease struct {
++	gate       chan struct{}
++	path       int64
++	addr       netip.AddrPort
++	until      time.Time
++	generation atomic.Uint64
++}
++
++func tuicLease(opt TuicOption) *entryLease {
++	if !opt.ZXAEntryAffinity || opt.SkipCertVerify || opt.DisableSni || opt.SNI == "" ||
++		opt.Fingerprint == "" || opt.ReduceRtt || opt.Ip != "" || opt.DialerProxy != "" || opt.DialerForAPI != nil {
++		return nil
++	}
++	if _, err := netip.ParseAddr(opt.Server); err == nil {
++		return nil
++	}
++	return &entryLease{gate: make(chan struct{}, 1)}
++}
++
++var benchmarkRange = netip.MustParsePrefix("198.18.0.0/15")
++var sharedRange = netip.MustParsePrefix("100.64.0.0/10")
++
++func publicEntry(addr netip.AddrPort) bool {
++	ip := addr.Addr().Unmap()
++	return addr.Port() != 0 && ip.IsGlobalUnicast() && !ip.IsPrivate() && !benchmarkRange.Contains(ip) && !sharedRange.Contains(ip)
++}
++
++func (e *entryLease) forget() {
++	if e.addr.IsValid() {
++		e.generation.Add(1)
++	}
++	e.addr = netip.AddrPort{}
++	e.until = time.Time{}
++}
++
++func (e *entryLease) dial(ctx context.Context, original string, now func() time.Time, open func(string) (netip.AddrPort, error)) error {
++	select {
++	case e.gate <- struct{}{}:
++		defer func() { <-e.gate }()
++	case <-ctx.Done():
++		return ctx.Err()
++	}
++	if err := ctx.Err(); err != nil {
++		return err
++	}
++	path := zxapath.Changed.Load()
++	if path != e.path {
++		e.forget()
++		e.path = path
++	}
++	address := original
++	reuse := e.addr.IsValid() && now().Before(e.until)
++	if reuse {
++		address = e.addr.String()
++	}
++	peer, err := open(address)
++	if err != nil || path != zxapath.Changed.Load() || !publicEntry(peer) {
++		e.forget()
++		return err
++	}
++	if peer != e.addr {
++		e.generation.Add(1)
++	}
++	e.addr = peer
++	if !reuse {
++		e.until = now().Add(15 * time.Minute)
++	}
++	return nil
++}
++
++// Consumers only see that a verified transport changed, never the address.
++func (t *Tuic) ZXAEntryGeneration() uint64 {
++	if t.lease == nil {
++		return 0
++	}
++	return t.lease.generation.Load()
++}
++func (a *autoCloseProxyAdapter) ZXAEntryGeneration() uint64 {
++	if peer, ok := a.ProxyAdapter.(interface{ ZXAEntryGeneration() uint64 }); ok {
++		return peer.ZXAEntryGeneration()
++	}
++	return 0
++}
+diff --git a/adapter/outbound/entry_affinity_test.go b/adapter/outbound/entry_affinity_test.go
+new file mode 100644
+index 0000000..2079d88
+--- /dev/null
++++ b/adapter/outbound/entry_affinity_test.go
+@@ -0,0 +1,77 @@
++package outbound
++
++import (
++	"context"
++	"fmt"
++	"net/netip"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/metacubex/mihomo/common/zxapath"
++	"github.com/stretchr/testify/require"
++)
++
++func verifiedFixture() TuicOption {
++	return TuicOption{ZXAEntryAffinity: true, Server: "pool.example", SNI: "host.example", Fingerprint: "test"}
++}
++func TestZXAEntryExclusions(t *testing.T) {
++	for _, change := range []func(*TuicOption){
++		func(o *TuicOption) { o.SkipCertVerify = true }, func(o *TuicOption) { o.DisableSni = true }, func(o *TuicOption) { o.SNI = "" }, func(o *TuicOption) { o.ReduceRtt = true }, func(o *TuicOption) { o.Ip = "192.0.2.1" }, func(o *TuicOption) { o.Server = "192.0.2.2" }, func(o *TuicOption) { o.DialerProxy = "nested" }, func(o *TuicOption) { o.Fingerprint = "" }, func(o *TuicOption) { o.ZXAEntryAffinity = false },
++	} {
++		o := verifiedFixture()
++		change(&o)
++		require.Nil(t, tuicLease(o))
++	}
++	for _, addr := range []string{"198.18.0.1:80", "100.64.1.1:8080", "[::1]:443", "10.0.0.1:80", "[fc00::1]:90", "127.0.0.1:88", "192.0.2.1:0"} {
++		require.False(t, publicEntry(netip.MustParseAddrPort(addr)))
++	}
++}
++func TestZXAEntryLease(t *testing.T) {
++	e := tuicLease(verifiedFixture())
++	now := time.Now()
++	timeFn := func() time.Time { return now }
++	host := "pool.example:443"
++	first := netip.MustParseAddrPort("192.0.2.2:443")
++	next := netip.MustParseAddrPort("192.0.2.3:443")
++	do := func(want string, out netip.AddrPort, err error) {
++		calls := 0
++		got := e.dial(context.Background(), host, timeFn, func(addr string) (netip.AddrPort, error) { calls++; require.Equal(t, want, addr); return out, err })
++		require.Equal(t, err, got)
++		require.Equal(t, 1, calls)
++	}
++	do(host, first, nil)
++	now = now.Add(14 * time.Minute)
++	do(first.String(), first, nil)
++	require.Equal(t, uint64(1), e.generation.Load())
++	now = now.Add(time.Minute)
++	do(host, next, nil)
++	do(next.String(), next, fmt.Errorf("x509: certificate invalid"))
++	do(host, first, nil)
++	zxapath.Changed.Store(80)
++	defer zxapath.Changed.Store(0)
++	do(host, next, nil)
++	ctx, cancel := context.WithCancel(context.Background())
++	cancel()
++	require.ErrorIs(t, e.dial(ctx, host, timeFn, func(string) (netip.AddrPort, error) { panic("unexpected dial") }), context.Canceled)
++}
++func TestZXASimultaneousOpens(t *testing.T) {
++	e := tuicLease(verifiedFixture())
++	var wg sync.WaitGroup
++	addr := netip.MustParseAddrPort("192.0.2.1:443")
++	calls := 0
++	for i := 0; i < 20; i++ {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			_ = e.dial(context.Background(), "pool.example:443", time.Now, func(v string) (netip.AddrPort, error) {
++				if v != addr.String() {
++					calls++
++				}
++				return addr, nil
++			})
++		}()
++	}
++	wg.Wait()
++	require.Equal(t, 1, calls)
++}
+diff --git a/adapter/outbound/hysteria2.go b/adapter/outbound/hysteria2.go
+index 4731611..f6349ca 100644
+--- a/adapter/outbound/hysteria2.go
++++ b/adapter/outbound/hysteria2.go
+@@ -7,6 +7,7 @@ import (
+ 	"net"
+ 	"net/netip"
+ 	"strconv"
++	"sync/atomic"
+ 	"time"
+ 
+ 	N "github.com/metacubex/mihomo/common/net"
+@@ -30,6 +31,7 @@ const minHopInterval = 5
+ const defaultHopInterval = 30
+ 
+ type Hysteria2 struct {
++	entryGeneration atomic.Uint64
+ 	*Base
+ 
+ 	option *Hysteria2Option
+@@ -226,7 +228,11 @@ func NewHysteria2(option Hysteria2Option) (*Hysteria2, error) {
+ 			if err != nil {
+ 				return nil, nil, err
+ 			}
+-			return common.DialQuic(ctx, addr, outbound.DialOptions(), dialer, tlsCfg, cfg, common.DialQuicOption{Early: early})
++			pc, conn, dialErr := common.DialQuic(ctx, addr, outbound.DialOptions(), dialer, tlsCfg, cfg, common.DialQuicOption{Early: early})
++			if dialErr == nil && !option.SkipCertVerify {
++				outbound.entryGeneration.Add(1)
++			}
++			return pc, conn, dialErr
+ 		}),
+ 		SetBBRCongestion: func(quicConn *quic.Conn) {
+ 			common.SetCongestionController(quicConn, "bbr", option.CWND, option.BBRProfile)
+@@ -319,3 +325,5 @@ func NewHysteria2(option Hysteria2Option) (*Hysteria2, error) {
+ 
+ 	return outbound, nil
+ }
++
++func (h *Hysteria2) ZXAEntryGeneration() uint64 { return h.entryGeneration.Load() }
+diff --git a/adapter/outbound/tuic.go b/adapter/outbound/tuic.go
+index ed54d99..08bda8c 100644
+--- a/adapter/outbound/tuic.go
++++ b/adapter/outbound/tuic.go
+@@ -5,6 +5,7 @@ import (
+ 	"fmt"
+ 	"math"
+ 	"net"
++	"net/netip"
+ 	"strconv"
+ 	"time"
+ 
+@@ -23,6 +24,7 @@ import (
+ 
+ type Tuic struct {
+ 	*Base
++	lease  *entryLease
+ 	option *TuicOption
+ 	client *tuic.PoolClient
+ 
+@@ -32,6 +34,7 @@ type Tuic struct {
+ }
+ 
+ type TuicOption struct {
++	ZXAEntryAffinity bool `proxy:"zxa-entry-affinity,omitempty"`
+ 	BasicOption
+ 	Name                  string   `proxy:"name"`
+ 	Server                string   `proxy:"server"`
+@@ -111,7 +114,19 @@ func (t *Tuic) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (_
+ }
+ 
+ func (t *Tuic) dial(ctx context.Context) (quicConn *quic.Conn, err error) {
+-	_, quicConn, err = common.DialQuic(ctx, t.addr, t.DialOptions(), t.dialer, t.tlsConfig, t.quicConfig, common.DialQuicOption{Early: t.option.ReduceRtt})
++	open := func(address string) (netip.AddrPort, error) {
++		_, quicConn, err = common.DialQuic(ctx, address, t.DialOptions(), t.dialer, t.tlsConfig, t.quicConfig, common.DialQuicOption{Early: t.option.ReduceRtt})
++		if err != nil {
++			return netip.AddrPort{}, err
++		}
++		peer, _ := netip.ParseAddrPort(quicConn.RemoteAddr().String())
++		return peer, nil
++	}
++	if t.lease != nil {
++		err = t.lease.dial(ctx, t.addr, time.Now, open)
++	} else {
++		_, err = open(t.addr)
++	}
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -239,6 +254,7 @@ func NewTuic(option TuicOption) (*Tuic, error) {
+ 	}
+ 
+ 	t := &Tuic{
++		lease: tuicLease(option),
+ 		Base: NewBase(BaseOption{
+ 			Name:         option.Name,
+ 			Addr:         addr,
+diff --git a/adapter/outboundgroup/ai_probe.go b/adapter/outboundgroup/ai_probe.go
+new file mode 100644
+index 0000000..d19af32
+--- /dev/null
++++ b/adapter/outboundgroup/ai_probe.go
+@@ -0,0 +1,113 @@
++package outboundgroup
++
++import (
++	"context"
++	"crypto/tls"
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// No HTTP request, redirects, account data or model invocation. A successful
++// handshake proves transport reachability only, never region eligibility.
++func aiHandshake(ctx context.Context, p C.Proxy) bool {
++	const host = "daily-cloudcode-pa.googleapis.com"
++	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
++	defer cancel()
++	conn, err := p.DialContext(ctx, &C.Metadata{NetWork: C.TCP, Host: host, DstPort: 443})
++	if err != nil {
++		return false
++	}
++	defer conn.Close()
++	deadline, _ := ctx.Deadline()
++	_ = conn.SetDeadline(deadline)
++	return tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}).HandshakeContext(ctx) == nil
++}
++
++type aiSample struct {
++	Failed []string `json:"failed,omitempty"`
++	Time   int64    `json:"time"`
++	Passed int      `json:"passed"`
++	Tested int      `json:"tested"`
++}
++
++// Invoked by the single guard scheduler, not by user traffic. Sample at
++// most five peers per round. Only an expired isolation needs an early retest.
++func (g *stabilityGuard) aiPlan(now time.Time, batch []C.Proxy) []bool {
++	if !g.ai {
++		return nil
++	}
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	due := !now.Before(g.nextAI)
++	if due {
++		g.nextAI = now.Add(90 * time.Second)
++	}
++	probes := make([]bool, len(batch))
++	for i, p := range batch {
++		probes[i] = due || g.states[p.Name()].reason == "backendTLS"
++	}
++	return probes
++}
++
++// Called under mu. A service-wide outage or isolated missed sample must
++// never cause mass eviction. Require two differential failures. While
++// isolated, ordinary web successes cannot count as recovery confirmations.
++func (g *stabilityGuard) applyAI(now time.Time, batch []C.Proxy, delays []uint16, checks []int8) {
++	usablePeer := false
++	sample := aiSample{Time: now.UnixMilli()}
++	for i, result := range checks {
++		h := g.states[batch[i].Name()]
++		if result == 0 || delays[i] == 0 || now.Before(h.until) || (h.reason != "" && h.reason != "backendTLS") {
++			continue
++		}
++		sample.Tested++
++		if result < 0 {
++			sample.Failed = append(sample.Failed, batch[i].Name())
++		}
++		if result > 0 {
++			sample.Passed++
++			if h.reason == "" && !h.unavailable {
++				usablePeer = true
++			}
++		}
++	}
++	if sample.Tested > 0 {
++		g.stats.Backend = &sample
++	}
++	for i, p := range batch {
++		h := g.states[p.Name()]
++		if now.Before(h.until) || (h.reason != "" && h.reason != "backendTLS") {
++			continue
++		}
++		if h.reason == "backendTLS" {
++			if checks[i] <= 0 || delays[i] == 0 {
++				h.confirmations = 0
++				h.until = now.Add(2 * time.Minute)
++				delays[i] = 0
++			}
++			continue
++		}
++		if delays[i] == 0 {
++			delete(g.misses, p.Name())
++			continue
++		}
++		if checks[i] == 0 {
++			continue
++		}
++		if checks[i] > 0 || !usablePeer {
++			delete(g.misses, p.Name())
++			continue
++		}
++		previous := g.misses[p.Name()]
++		g.misses[p.Name()] = now
++		if previous.IsZero() || now.Sub(previous) > 3*time.Minute {
++			continue
++		}
++		delete(g.misses, p.Name())
++		h.reason = "backendTLS"
++		h.confirmations = 0
++		h.until = now.Add(2 * time.Minute)
++		g.event(now, h.reason, p.Name(), "")
++	}
++}
+diff --git a/adapter/outboundgroup/exit_probe.go b/adapter/outboundgroup/exit_probe.go
+new file mode 100644
+index 0000000..66a1927
+--- /dev/null
++++ b/adapter/outboundgroup/exit_probe.go
+@@ -0,0 +1,257 @@
++package outboundgroup
++
++import (
++	"context"
++	"crypto/tls"
++	"errors"
++	"io"
++	"net"
++	"net/http"
++	"net/netip"
++	"strings"
++	"time"
++
++	"github.com/metacubex/mihomo/common/zxapath"
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// Two independent, anonymous public signals. No model traffic, session cookies,
++// system proxy, redirects, custom URLs, or disk cache. A match describes only
++// these public observations, never the account or service eligibility.
++type exitSample struct {
++	ip                        netip.Addr
++	country, google, expected string
++}
++type exitCheck struct {
++	pendingAt       time.Time
++	generation      uint64
++	next, confirmed time.Time
++	pending         exitSample
++	status          string
++	busy            bool
++}
++
++func (s exitSample) state() string {
++	if !s.ip.IsGlobalUnicast() || s.ip.IsPrivate() || netip.MustParsePrefix("198.18.0.0/15").Contains(s.ip.Unmap()) || netip.MustParsePrefix("100.64.0.0/10").Contains(s.ip.Unmap()) || !s.ip.IsValid() || s.country == "" || s.google == "" {
++		return ""
++	}
++	if s.country == s.google && (s.expected == "" || s.expected == s.country) {
++		return "match"
++	}
++	return "mismatch"
++}
++func (s *exitCheck) observe(now time.Time, v exitSample) {
++	s.busy = false
++	if v.state() == "" {
++		// A transient public-page failure is not evidence that the exit changed.
++		if s.status == "" {
++			s.pending = exitSample{}
++			s.pendingAt = time.Time{}
++		}
++		s.next = now.Add(3 * time.Minute)
++		return
++	}
++	if v == s.pending && ((s.status != "" && now.Sub(s.confirmed) < 25*time.Minute) || (!s.pendingAt.IsZero() && now.Sub(s.pendingAt) < 2*time.Minute)) {
++		s.status = v.state()
++		s.confirmed = now
++		s.pendingAt = time.Time{}
++		s.next = now.Add(20 * time.Minute)
++		return
++	}
++	s.status = ""
++	s.pendingAt = now
++	s.pending = v
++	s.next = now.Add(15 * time.Second)
++}
++func parseExit(trace, terms string) exitSample {
++	var s exitSample
++	for _, ln := range strings.Split(trace, "\n") {
++		key, value, ok := strings.Cut(strings.TrimSpace(ln), "=")
++		if !ok {
++			continue
++		}
++		switch key {
++		case "ip":
++			s.ip, _ = netip.ParseAddr(value)
++		case "loc":
++			if len(value) == 2 && value[0] >= 'A' && value[0] <= 'Z' && value[1] >= 'A' && value[1] <= 'Z' {
++				s.country = value
++			}
++		}
++	}
++	_, suffix, ok := strings.Cut(terms, "Country version:</a>")
++	if !ok {
++		return exitSample{}
++	}
++	country, _, ok := strings.Cut(suffix, "<")
++	if !ok {
++		return exitSample{}
++	}
++	switch strings.TrimSpace(country) {
++	case "Japan":
++		s.google = "JP"
++	case "United States":
++		s.google = "US"
++	case "China":
++		s.google = "CN"
++	case "South Korea":
++		s.google = "KR"
++	case "Hong Kong":
++		s.google = "HK"
++	case "Singapore":
++		s.google = "SG"
++	case "Taiwan":
++		s.google = "TW"
++	case "United Kingdom":
++		s.google = "GB"
++	case "Germany":
++		s.google = "DE"
++	}
++	return s
++}
++
++func publicPage(ctx context.Context, p C.Proxy, host, path string, limit int64) string {
++	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+path, nil)
++	if err != nil {
++		return ""
++	}
++	req.Header.Set("Accept-Language", "en")
++	tr := &http.Transport{
++		DialContext: func(dial context.Context, network, address string) (net.Conn, error) {
++			if address != net.JoinHostPort(host, "443") {
++				return nil, errors.New("unexpected exit check host")
++			}
++			return p.DialContext(dial, &C.Metadata{NetWork: C.TCP, Host: host, DstPort: 443})
++		},
++		TLSClientConfig:        &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12},
++		MaxResponseHeaderBytes: 32768,
++		TLSHandshakeTimeout:    4 * time.Second,
++		ResponseHeaderTimeout:  5 * time.Second,
++		DisableKeepAlives:      true,
++	}
++	defer tr.CloseIdleConnections()
++	res, err := tr.RoundTrip(req)
++	if err != nil {
++		return ""
++	}
++	defer res.Body.Close()
++	if res.StatusCode != http.StatusOK {
++		return ""
++	}
++	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
++	if err != nil || int64(len(b)) > limit {
++		return ""
++	}
++	return string(b)
++}
++func sampleExit(ctx context.Context, p C.Proxy) exitSample {
++	c, cancel := context.WithTimeout(ctx, 12*time.Second)
++	defer cancel()
++	trace := publicPage(c, p, "www.cloudflare.com", "/cdn-cgi/trace", 4096)
++	if !strings.Contains(trace, "ip=") || !strings.Contains(trace, "loc=") {
++		return exitSample{}
++	}
++	v := parseExit(trace, publicPage(c, p, "policies.google.com", "/terms?hl=en", 896<<10))
++	switch {
++	case strings.HasPrefix(p.Name(), "🇯🇵"):
++		v.expected = "JP"
++	case strings.HasPrefix(p.Name(), "🇺🇸"):
++		v.expected = "US"
++	}
++	return v
++}
++
++func entryGeneration(p C.Proxy) uint64 {
++	if adapter, ok := p.Adapter().(interface{ ZXAEntryGeneration() uint64 }); ok {
++		return adapter.ZXAEntryGeneration()
++	}
++	return 0
++}
++
++// Must hold g.mu. New transport or path invalidates both confirmations.
++func (g *stabilityGuard) exitStatus(p C.Proxy, now time.Time) string {
++	if s := g.exits[p.Name()]; s != nil && s.status != "" && g.path == zxapath.Changed.Load() &&
++		now.Sub(s.confirmed) < 25*time.Minute && s.generation == entryGeneration(p) {
++		return s.status
++	}
++	return ""
++}
++
++// Change the automatic preference only after two identical mismatch samples
++// AND two identical matching samples from an independent, available peer.
++// Keep a matching active alternative. Outer manual selectors never enter here.
++func (g *stabilityGuard) consistentExit(choice C.Proxy, skip string, now time.Time) C.Proxy {
++	if g.exitStatus(choice, now) != "mismatch" {
++		return choice
++	}
++	var first C.Proxy
++	for _, p := range g.nodes {
++		h := g.states[p.Name()]
++		if p.Name() == skip || p.Type() == C.Reject || h.delay == 0 || h.unavailable || h.reason != "" || h.failed > 0 || g.exitStatus(p, now) != "match" {
++			continue
++		}
++		if _, missed := g.misses[p.Name()]; missed {
++			continue
++		}
++		if p.Name() == g.current {
++			return p
++		}
++		if first == nil {
++			first = p
++		}
++	}
++	if first != nil {
++		return first
++	}
++	return choice
++}
++
++// Never block the transport health scheduler on a public page. At most five
++// managed candidates per group, one in-flight sample per candidate. Avoid
++// rapid retries when a provider changes its markup or an exit rotates.
++func (g *stabilityGuard) checkExits(ctx context.Context, now time.Time) {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	if g.exits == nil || ctx.Err() != nil || g.path != zxapath.Changed.Load() || g.stats.State != "healthy" {
++		return
++	}
++	// After the initial pair, skip periodic page downloads on an idle group.
++	if now.Sub(g.created) > 2*time.Minute && now.Sub(g.lastUse) > 20*time.Minute {
++		return
++	}
++	for _, p := range g.nodes {
++		h := g.states[p.Name()]
++		if h.delay == 0 || h.unavailable || h.reason != "" || h.failed > 0 {
++			delete(g.exits, p.Name())
++			continue
++		}
++		gen := entryGeneration(p)
++		if gen == 0 || now.Before(g.exitAttempts[p.Name()]) {
++			continue
++		}
++		s := g.exits[p.Name()]
++		if s != nil && (s.busy || now.Before(s.next) && s.generation == gen) {
++			continue
++		}
++		if s == nil || s.generation != gen {
++			s = &exitCheck{generation: gen}
++			g.exits[p.Name()] = s
++		}
++		g.exitAttempts[p.Name()] = now.Add(15 * time.Second)
++		s.busy = true
++		path := g.path
++		go func(p C.Proxy, s *exitCheck) {
++			result := sampleExit(ctx, p)
++			g.mu.Lock()
++			defer g.mu.Unlock()
++			if g.exits[p.Name()] != s {
++				return
++			}
++			if ctx.Err() != nil || path != zxapath.Changed.Load() || entryGeneration(p) != s.generation {
++				delete(g.exits, p.Name())
++				return
++			}
++			s.observe(time.Now(), result)
++		}(p, s)
++	}
++}
+diff --git a/adapter/outboundgroup/exit_probe_test.go b/adapter/outboundgroup/exit_probe_test.go
+new file mode 100644
+index 0000000..049eddb
+--- /dev/null
++++ b/adapter/outboundgroup/exit_probe_test.go
+@@ -0,0 +1,78 @@
++package outboundgroup
++
++import (
++	"encoding/json"
++	"net/netip"
++	"testing"
++	"time"
++
++	"github.com/metacubex/mihomo/common/zxapath"
++	"github.com/stretchr/testify/require"
++)
++
++func TestVerifiedExitSamples(t *testing.T) {
++	trace := "ip=192.0.2.123\nloc=JP\n"
++	sample := parseExit(trace, "Country version:</a> Japan<")
++	require.Equal(t, "match", sample.state())
++	require.Equal(t, "mismatch", parseExit(trace, "Country version:</a> China<").state())
++	for _, pair := range [][2]string{{"ip=127.0.0.1\nloc=JP", "Japan<"}, {"ip=198.18.1.1\nloc=JP", "Japan<"}, {"ip=bad\nloc=JP", "Japan<"}, {trace, "Japan"}, {trace, "unrecognized<"}, {"", "Japan<"}} {
++		require.Empty(t, parseExit(pair[0], "Country version:</a> "+pair[1]).state())
++	}
++	now := time.Now()
++	s := exitCheck{}
++	s.observe(now, sample)
++	require.Empty(t, s.status)
++	sample.ip = netip.MustParseAddr("192.0.2.124")
++	s.observe(now.Add(16*time.Second), sample)
++	require.Empty(t, s.status)
++	s.observe(now.Add(32*time.Second), sample)
++	require.Equal(t, "match", s.status)
++	s.observe(now.Add(20*time.Minute), exitSample{})
++	require.Equal(t, "match", s.status)
++	s.observe(now.Add(21*time.Minute), sample)
++	require.Equal(t, "match", s.status)
++	sample.ip = netip.MustParseAddr("192.0.2.125")
++	s.observe(now.Add(25*time.Minute), sample)
++	require.Empty(t, s.status)
++	s.observe(now.Add(40*time.Minute), sample)
++	require.Empty(t, s.status)
++}
++func TestConfirmedExitSelectionAndPrivacy(t *testing.T) {
++	g := aiFixture(3)
++	g.exits = map[string]*exitCheck{}
++	now := time.Now()
++	g.prefer("mock-0")
++	g.result("mock-0", nil, now)
++	bad := parseExit("ip=192.0.2.123\nloc=JP", "Country version:</a> China<")
++	good := parseExit("ip=192.0.2.131\nloc=US", "Country version:</a> United States<")
++	a, b := &exitCheck{}, &exitCheck{}
++	g.exits["mock-0"] = a
++	g.exits["mock-1"] = b
++	a.observe(now, bad)
++	b.observe(now, good)
++	require.Equal(t, "mock-0", g.pick("").Name())
++	a.observe(now.Add(15*time.Second), bad)
++	require.Equal(t, "mock-0", g.pick("").Name())
++	b.observe(now.Add(15*time.Second), good)
++	require.Equal(t, "mock-1", g.pick("").Name())
++	require.Equal(t, "mock-0", g.pick("mock-1").Name())
++	require.Equal(t, "mock-0", g.fixed)
++	report, _ := json.Marshal(g.snapshot())
++	require.NotContains(t, string(report), "192.0.2")
++	require.Equal(t, "match", g.snapshot().(guardStats).Region)
++	g.misses["mock-1"] = now
++	require.Equal(t, "mock-0", g.pick("").Name())
++	delete(g.misses, "mock-1")
++	g.states["mock-1"].unavailable = true
++	require.Equal(t, "mock-0", g.pick("").Name())
++	g.states["mock-1"].unavailable = false
++	require.Equal(t, "mock-0", g.pickLocked("", now.Add(30*time.Minute)).Name())
++	b.generation = 1
++	require.Equal(t, "mock-0", g.pick("").Name())
++	b.generation = 0
++	zxapath.Changed.Store(now.UnixMilli())
++	defer zxapath.Changed.Store(0)
++	require.Equal(t, "mock-0", g.pick("").Name())
++	g.plan(now)
++	require.Empty(t, g.exits)
++}
+diff --git a/adapter/outboundgroup/fallback.go b/adapter/outboundgroup/fallback.go
+index 98aaf20..de0aefd 100644
+--- a/adapter/outboundgroup/fallback.go
++++ b/adapter/outboundgroup/fallback.go
+@@ -30,6 +30,9 @@ func (f *Fallback) Now() string {
+ 
+ // DialContext implements C.ProxyAdapter
+ func (f *Fallback) DialContext(ctx context.Context, metadata *C.Metadata) (C.Conn, error) {
++	if f.guard != nil {
++		return f.guard.tcp(ctx, metadata, f)
++	}
+ 	proxy := f.findAliveProxy(true)
+ 	c, err := proxy.DialContext(ctx, metadata)
+ 	if err == nil {
+@@ -53,6 +56,9 @@ func (f *Fallback) DialContext(ctx context.Context, metadata *C.Metadata) (C.Con
+ 
+ // ListenPacketContext implements C.ProxyAdapter
+ func (f *Fallback) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (C.PacketConn, error) {
++	if f.guard != nil {
++		return f.guard.udp(ctx, metadata, f)
++	}
+ 	proxy := f.findAliveProxy(true)
+ 	pc, err := proxy.ListenPacketContext(ctx, metadata)
+ 	if err == nil {
+@@ -89,7 +95,8 @@ func (f *Fallback) MarshalJSON() ([]byte, error) {
+ 		"all":            all,
+ 		"testUrl":        f.testUrl,
+ 		"expectedStatus": f.expectedStatus,
+-		"fixed":          f.selected,
++		"fixed":          f.guard.preference(&f.selected),
++		"zxa":            f.guard.snapshot(),
+ 		"hidden":         f.Hidden(),
+ 		"icon":           f.Icon(),
+ 		"emptyFallback":  f.EmptyFallback().Name(),
+@@ -103,6 +110,9 @@ func (f *Fallback) Unwrap(metadata *C.Metadata, touch bool) C.Proxy {
+ }
+ 
+ func (f *Fallback) findAliveProxy(touch bool) C.Proxy {
++	if f.guard != nil {
++		return f.guard.pick("")
++	}
+ 	proxies := f.GetProxies(touch)
+ 	for _, proxy := range proxies {
+ 		if len(f.selected) == 0 {
+@@ -136,6 +146,10 @@ func (f *Fallback) Set(name string) error {
+ 		return errors.New("proxy not exist")
+ 	}
+ 
++	if f.guard != nil {
++		f.guard.prefer(name)
++		return nil
++	}
+ 	f.selected = name
+ 	if !p.AliveForTestUrl(f.testUrl) {
+ 		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond*time.Duration(5000))
+@@ -148,6 +162,10 @@ func (f *Fallback) Set(name string) error {
+ }
+ 
+ func (f *Fallback) ForceSet(name string) {
++	if f.guard != nil {
++		f.guard.prefer(name)
++		return
++	}
+ 	f.selected = name
+ }
+ 
+@@ -160,7 +178,7 @@ func (f *Fallback) Proxies() []C.Proxy {
+ }
+ 
+ func NewFallback(option GroupCommonOption, fallbackOption FallbackOption, emptyFallback C.Proxy, providers []P.ProxyProvider) (*Fallback, error) {
+-	return &Fallback{
++	group := &Fallback{
+ 		GroupBase: NewGroupBase(GroupBaseOption{
+ 			Name:           option.Name,
+ 			Type:           C.Fallback,
+@@ -177,5 +195,7 @@ func NewFallback(option GroupCommonOption, fallbackOption FallbackOption, emptyF
+ 		disableUDP:     option.DisableUDP,
+ 		testUrl:        option.URL,
+ 		expectedStatus: option.ExpectedStatus,
+-	}, nil
++	}
++	group.enableStability(option)
++	return group, nil
+ }
+diff --git a/adapter/outboundgroup/groupbase.go b/adapter/outboundgroup/groupbase.go
+index eed45e0..ae31c03 100644
+--- a/adapter/outboundgroup/groupbase.go
++++ b/adapter/outboundgroup/groupbase.go
+@@ -20,6 +20,7 @@ import (
+ )
+ 
+ type GroupBase struct {
++	guard *stabilityGuard
+ 	*outbound.Base
+ 	hidden            bool
+ 	icon              string
+diff --git a/adapter/outboundgroup/parser.go b/adapter/outboundgroup/parser.go
+index e97f8da..193bb9a 100644
+--- a/adapter/outboundgroup/parser.go
++++ b/adapter/outboundgroup/parser.go
+@@ -23,6 +23,9 @@ var (
+ )
+ 
+ type GroupCommonOption struct {
++	ExitCheck           bool     `group:"zxa-exit-check,omitempty"`
++	GoogleAI            bool     `group:"zxa-google-ai,omitempty"`
++	Stability           bool     `group:"zxa-stability,omitempty"`
+ 	Name                string   `group:"name"`
+ 	Type                string   `group:"type"`
+ 	Proxies             []string `group:"proxies,omitempty"`
+@@ -129,6 +132,9 @@ func ParseProxyGroup(config map[string]any, proxyMap map[string]C.Proxy, provide
+ 	}
+ 	groupOption.ExpectedStatus = status
+ 
++	if groupOption.Stability && len(groupOption.Use) > 0 {
++		return nil, errFormat
++	}
+ 	if len(groupOption.Use) != 0 {
+ 		PDs, err := getProviders(providersMap, groupOption.Use)
+ 		if err != nil {
+@@ -173,7 +179,22 @@ func ParseProxyGroup(config map[string]any, proxyMap map[string]C.Proxy, provide
+ 			}
+ 		}
+ 
+-		hc := provider.NewHealthCheck(ps, groupOption.URL, uint(groupOption.TestTimeout), uint(groupOption.Interval), groupOption.Lazy, expectedStatus)
++		interval := groupOption.Interval
++		if groupOption.Stability {
++			if len(groupOption.Use) > 0 || (groupOption.Type != "url-test" && groupOption.Type != "fallback") || emptyFallback.Type() != C.Reject || interval < 5 || interval > 86400 || groupOption.TestTimeout < 0 || groupOption.TestTimeout > 30000 {
++				return nil, errFormat
++			}
++			for _, p := range ps {
++				switch p.Type() {
++				case C.Tuic, C.Hysteria2, C.Vless, C.Reject:
++				default:
++					return nil, errFormat
++				}
++			}
++			// The guarded group owns scheduling. Keep manual provider tests available.
++			interval = 0
++		}
++		hc := provider.NewHealthCheck(ps, groupOption.URL, uint(groupOption.TestTimeout), uint(interval), groupOption.Lazy, expectedStatus)
+ 
+ 		pd, err := provider.NewCompatibleProvider(groupName, ps, hc)
+ 		if err != nil {
+diff --git a/adapter/outboundgroup/stability.go b/adapter/outboundgroup/stability.go
+new file mode 100644
+index 0000000..7ff715a
+--- /dev/null
++++ b/adapter/outboundgroup/stability.go
+@@ -0,0 +1,629 @@
++package outboundgroup
++
++import (
++	"context"
++	"crypto/x509"
++	"errors"
++	"math/rand"
++	"net"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/metacubex/mihomo/common/callback"
++	N "github.com/metacubex/mihomo/common/net"
++	"github.com/metacubex/mihomo/common/utils"
++	"github.com/metacubex/mihomo/common/zxapath"
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// A guard belongs to one immutable, inline group. No endpoint, URL or error
++// text is kept in diagnostics. All mutable fields are protected by mu.
++type stabilityGuard struct {
++	created, lastUse                time.Time
++	exitAttempts                    map[string]time.Time
++	exits                           map[string]*exitCheck
++	ai                              bool
++	nextAI                          time.Time
++	misses                          map[string]time.Time
++	mu                              sync.Mutex
++	nodes                           []C.Proxy
++	reject                          C.Proxy
++	url                             string
++	expected                        utils.IntRanges[uint16]
++	interval, timeout               time.Duration
++	threshold                       int
++	fastest                         bool
++	fixed, current                  string
++	states                          map[string]*nodeHealth
++	stats                           guardStats
++	cancel                          context.CancelFunc
++	last, due, full, down, switched time.Time
++	cursor, step                    int
++	path                            int64
++}
++
++type nodeHealth struct {
++	until                 time.Time
++	reason                string
++	failed, confirmations int
++	unavailable           bool
++	last                  time.Time
++	delay                 uint16
++}
++type isolation struct {
++	Node   string `json:"node"`
++	Reason string `json:"reason"`
++	Until  int64  `json:"until"`
++}
++type guardEvent struct {
++	Time   int64  `json:"time"`
++	Reason string `json:"reason"`
++	From   string `json:"from"`
++	To     string `json:"to"`
++}
++type guardStats struct {
++	Region        string       `json:"region,omitempty"`
++	Backend       *aiSample    `json:"backend,omitempty"`
++	DirectFailure bool         `json:"directFailure"`
++	DNSFailure    bool         `json:"dnsFailure"`
++	State         string       `json:"state"`
++	Connections   uint64       `json:"connections"`
++	Attempts      uint64       `json:"attempts"`
++	Triggers      uint64       `json:"triggers"`
++	Rounds        uint64       `json:"rounds"`
++	Healthy       int          `json:"healthy"`
++	RecoveryMs    int64        `json:"recoveryMs"`
++	Isolated      []isolation  `json:"isolated"`
++	Events        []guardEvent `json:"events"`
++}
++
++func (gb *GroupBase) enableStability(opt GroupCommonOption) {
++	if !opt.Stability {
++		return
++	}
++	expected, _ := utils.NewUnsignedRanges[uint16](opt.ExpectedStatus)
++	g := &stabilityGuard{created: time.Now(), nodes: gb.GetProxies(false), reject: gb.EmptyFallback(), url: opt.URL, expected: expected,
++		interval: time.Duration(opt.Interval) * time.Second, timeout: time.Duration(gb.testTimeout) * time.Millisecond,
++		threshold: gb.maxFailedTimes, fastest: opt.Type == "url-test", states: make(map[string]*nodeHealth)}
++	for _, p := range g.nodes {
++		g.states[p.Name()] = &nodeHealth{}
++	}
++	g.ai = opt.GoogleAI && !g.fastest && len(g.nodes) <= 5
++	if g.ai {
++		if opt.ExitCheck {
++			g.exits = map[string]*exitCheck{}
++			g.exitAttempts = map[string]time.Time{}
++		}
++		g.misses = make(map[string]time.Time)
++	}
++	g.stats.State = "starting"
++	gb.guard = g
++}
++
++// Scheduled only while the group belongs to the active tunnel generation.
++func (gb *GroupBase) ZXAActive(on bool) {
++	g := gb.guard
++	if g == nil {
++		return
++	}
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	if g.cancel != nil {
++		g.cancel()
++		g.cancel = nil
++	}
++	if on {
++		ctx, cancel := context.WithCancel(context.Background())
++		g.cancel = cancel
++		go g.run(ctx)
++	}
++}
++
++func (g *stabilityGuard) snapshot() any {
++	if g == nil {
++		return nil
++	}
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	s := g.stats
++	if g.exits != nil {
++		now := time.Now()
++		s.Region = g.exitStatus(g.pickLocked("", now), now)
++	}
++	recent := time.Now().Add(-30 * time.Second).UnixMilli()
++	s.DirectFailure = zxapath.DirectFailure.Load() > recent
++	s.DNSFailure = zxapath.DNSFailure.Load() > recent
++	s.Events = append([]guardEvent{}, s.Events...)
++	s.Isolated = []isolation{}
++	for _, p := range g.nodes {
++		h := g.states[p.Name()]
++		if h.reason != "" {
++			s.Isolated = append(s.Isolated, isolation{p.Name(), h.reason, h.until.UnixMilli()})
++		}
++		if !h.unavailable && h.reason == "" && h.delay > 0 {
++			s.Healthy++
++		}
++	}
++	return s
++}
++
++func (g *stabilityGuard) event(now time.Time, reason, from, to string) {
++	if len(g.stats.Events) >= 32 {
++		g.stats.Events = g.stats.Events[1:]
++	}
++	g.stats.Events = append(g.stats.Events, guardEvent{now.UnixMilli(), reason, from, to})
++}
++
++func (g *stabilityGuard) prefer(name string) {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	g.fixed = name
++	g.switched = time.Time{}
++}
++
++func (g *stabilityGuard) preference(original *string) string {
++	if g == nil {
++		return *original
++	}
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	return g.fixed
++}
++
++func (g *stabilityGuard) pick(skip string) C.Proxy {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	return g.pickLocked(skip, time.Now())
++}
++
++func (g *stabilityGuard) pickLocked(skip string, now time.Time) C.Proxy {
++	var best, old C.Proxy
++	for _, p := range g.nodes {
++		h := g.states[p.Name()]
++		if p.Name() == skip || h.reason != "" || h.unavailable || p.Type() == C.Reject {
++			continue
++		}
++		if p.Name() == g.fixed {
++			return g.consistentExit(p, skip, now)
++		}
++		if p.Name() == g.current {
++			old = p
++		}
++		if best == nil || (g.fastest && h.delay > 0 && (g.states[best.Name()].delay == 0 || h.delay < g.states[best.Name()].delay)) {
++			best = p
++		}
++	}
++	hold := time.Minute
++	if g.ai {
++		hold = 10 * time.Minute
++	}
++	if old != nil && !g.switched.IsZero() && now.Sub(g.switched) < hold {
++		return g.consistentExit(old, skip, now)
++	}
++	if best == nil {
++		return g.reject
++	}
++	return g.consistentExit(best, skip, now)
++}
++
++// Terminal tells tunnel.retry this group owns the complete retry budget.
++type guardedError struct{ error }
++
++func (e guardedError) Unwrap() error { return e.error }
++func (e guardedError) StopRetry()    {}
++
++func failure(err error) (string, time.Duration) {
++	var host x509.HostnameError
++	var cert x509.CertificateInvalidError
++	var authority x509.UnknownAuthorityError
++	var ne net.Error
++	msg := strings.ToLower(err.Error())
++	switch {
++	case errors.As(err, &host) || errors.As(err, &cert) || errors.As(err, &authority) || strings.Contains(msg, "tls: failed to verify certificate") || strings.Contains(msg, "x509: certificate"):
++		return "certificate", 30 * time.Minute
++	case strings.Contains(msg, "unexpected status: 403") && strings.Contains(msg, "connect error:"):
++		return "entry403", 10 * time.Minute
++	case strings.Contains(msg, "connection refused"):
++		return "refused", 2 * time.Minute
++	case strings.Contains(msg, "resolve") || strings.Contains(msg, "no such host") || strings.Contains(msg, "dns"):
++		return "dns", 0
++	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout() || strings.Contains(msg, "i/o timeout"):
++		return "timeout", 0
++	}
++	return "dial", 0
++}
++
++func (g *stabilityGuard) schedule(now time.Time) {
++	g.stats.Triggers++
++	if !g.down.IsZero() {
++		return
++	}
++	due := now.Add(time.Second)
++	if first := g.last.Add(5 * time.Second); first.After(due) {
++		due = first
++	}
++	if settled := time.UnixMilli(g.path).Add(2500 * time.Millisecond); settled.After(due) {
++		due = settled
++	}
++	if g.due.IsZero() || due.Before(g.due) {
++		g.due = due
++	}
++}
++
++func (g *stabilityGuard) result(name string, err error, now time.Time) {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	h := g.states[name]
++	if err == nil {
++		h.failed = 0
++		if h.reason != "" {
++			return
++		}
++		if name != g.current {
++			g.event(now, "selected", g.current, name)
++			g.current = name
++			g.switched = now
++		}
++		return
++	}
++	if errors.Is(err, context.Canceled) || h.reason != "" {
++		return
++	}
++	reason, cool := failure(err)
++	if now.Sub(h.last) > 10*time.Second {
++		h.failed = 0
++	}
++	h.last = now
++	h.failed++
++	if reason == "timeout" && h.failed >= 2 && g.down.IsZero() && zxapath.DirectFailure.Load() < now.Add(-15*time.Second).UnixMilli() {
++		// Do not quarantine every node on a shared outage.
++		for n, v := range g.states {
++			if n != name && v.delay > 0 && !v.unavailable && v.failed == 0 && v.reason == "" {
++				cool = time.Minute
++				break
++			}
++		}
++	}
++	if cool > 0 {
++		h.until = now.Add(cool)
++		h.reason = reason
++		h.confirmations = 0
++		g.event(now, reason, name, "")
++	}
++	if h.failed >= g.threshold || cool > 0 || reason == "dns" || (reason == "timeout" && h.failed == 2) {
++		g.schedule(now)
++	}
++}
++
++// Each endpoint is attempted at most once. The existing tunnel deadline is
++// shared. Only pre-write failures may try another endpoint.
++func guardedDial[T any](g *stabilityGuard, ctx context.Context, dial func(C.Proxy) (T, error)) (zero T, err error) {
++	g.mu.Lock()
++	g.stats.Connections++
++	if g.exits != nil {
++		g.lastUse = time.Now()
++	}
++	g.mu.Unlock()
++	skip := ""
++	for n := 0; n < 2; n++ {
++		p := g.pick(skip)
++		if p == g.reject {
++			if err == nil {
++				err = errors.New("no healthy proxy")
++			}
++			break
++		}
++		if ctx.Err() != nil {
++			err = ctx.Err()
++			break
++		}
++		g.mu.Lock()
++		g.stats.Attempts++
++		g.mu.Unlock()
++		value, e := dial(p)
++		if e == nil {
++			if c, ok := any(value).(C.Conn); ok && N.NeedHandshake(c) {
++				return any(&guardedFirstWrite{callback.NewFirstWriteCallBackConn(c, func(e error) { g.result(p.Name(), e, time.Now()) })}).(T), nil
++			}
++			g.result(p.Name(), nil, time.Now())
++			return value, nil
++		}
++		g.result(p.Name(), e, time.Now())
++		skip = p.Name()
++		err = e
++	}
++	return zero, guardedError{err}
++}
++
++func (g *stabilityGuard) tcp(ctx context.Context, m *C.Metadata, group C.ProxyAdapter) (C.Conn, error) {
++	return guardedDial(g, ctx, func(p C.Proxy) (C.Conn, error) {
++		dialCtx := ctx
++		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) > 4*time.Second && g.pick(p.Name()) != g.reject {
++			var cancel context.CancelFunc
++			dialCtx, cancel = context.WithDeadline(ctx, deadline.Add(-1500*time.Millisecond))
++			defer cancel()
++		}
++		c, e := p.DialContext(dialCtx, m.Clone())
++		if e == nil {
++			c.AppendToChains(group)
++		}
++		return c, e
++	})
++}
++func (g *stabilityGuard) udp(ctx context.Context, m *C.Metadata, group C.ProxyAdapter) (C.PacketConn, error) {
++	return guardedDial(g, ctx, func(p C.Proxy) (C.PacketConn, error) {
++		if !p.SupportUDP() {
++			return nil, C.ErrNotSupport
++		}
++		c, e := p.ListenPacketContext(ctx, m)
++		if e == nil {
++			c.AppendToChains(group)
++		}
++		return c, e
++	})
++}
++
++func (g *stabilityGuard) plan(now time.Time) []C.Proxy {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	if path := zxapath.Changed.Load(); path != g.path {
++		g.path = path
++		if g.ai {
++			g.nextAI = time.Time{}
++			g.created = now
++			if g.exits != nil {
++				g.exits = map[string]*exitCheck{}
++				g.exitAttempts = map[string]time.Time{}
++			}
++			g.stats.Backend = nil
++			g.misses = make(map[string]time.Time)
++			for _, h := range g.states {
++				h.confirmations = 0
++				h.failed = 0
++				h.delay = 0
++				if h.reason == "backendTLS" || h.reason == "timeout" {
++					h.until = time.Time{}
++				}
++			}
++		}
++		g.due = time.UnixMilli(path).Add(2500 * time.Millisecond)
++		g.stats.State = "checking"
++		g.event(now, "path", "", "")
++	}
++	if now.Before(g.due) {
++		return nil
++	}
++	full := g.down.IsZero() && !now.Before(g.full) && g.stats.State != "checking"
++	limit := 3
++	if g.ai && g.stats.State == "checking" {
++		limit = len(g.nodes)
++	}
++	if full {
++		limit = len(g.nodes)
++		g.full = now.Add(g.interval)
++	}
++	g.last = now
++	g.due = now.Add(g.interval)
++	batch := make([]C.Proxy, 0, limit)
++	seen := map[string]bool{}
++	add := func(p C.Proxy) {
++		if p == nil || p.Type() == C.Reject || seen[p.Name()] || len(batch) >= limit {
++			return
++		}
++		if now.Before(g.states[p.Name()].until) {
++			return
++		}
++		seen[p.Name()] = true
++		batch = append(batch, p)
++	}
++	for _, p := range g.nodes {
++		if p.Name() == g.current || p.Name() == g.fixed {
++			add(p)
++		}
++	}
++	for _, p := range g.nodes {
++		if h := g.states[p.Name()]; h.confirmations > 0 || (h.reason != "" && h.until.After(now.Add(-5*time.Second))) || (h.failed > 0 && now.Sub(h.last) < 10*time.Second) {
++			add(p)
++		}
++	}
++	// Prefer a different transport for the small sample, then rotate.
++	for _, p := range g.nodes {
++		if len(batch) > 0 && p.Type() != batch[0].Type() {
++			add(p)
++			if len(batch) >= 2 {
++				break
++			}
++		}
++	}
++	for i := 0; i < len(g.nodes) && len(batch) < limit; i++ {
++		add(g.nodes[g.cursor])
++		g.cursor = (g.cursor + 1) % len(g.nodes)
++	}
++	return batch
++}
++
++func (g *stabilityGuard) finish(now time.Time, batch []C.Proxy, delays []uint16) {
++	g.complete(now, batch, delays, nil)
++}
++func (g *stabilityGuard) complete(now time.Time, batch []C.Proxy, delays []uint16, checks []int8) {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	if g.path != zxapath.Changed.Load() {
++		return
++	}
++	if len(batch) > 0 {
++		g.stats.Rounds++
++	}
++	if g.ai && len(checks) == len(batch) {
++		g.applyAI(now, batch, delays, checks)
++	}
++	var pending bool
++	for i, p := range batch {
++		h := g.states[p.Name()]
++		if now.Before(h.until) {
++			continue
++		}
++		h.delay = delays[i]
++		if h.delay == 0 {
++			h.confirmations = 0
++			h.unavailable = true
++			continue
++		}
++		if h.reason != "" || h.unavailable {
++			h.confirmations++
++			if h.confirmations < 2 {
++				pending = true
++				continue
++			}
++			g.event(now, "verified", "", p.Name())
++		}
++		*h = nodeHealth{delay: delays[i]}
++	}
++	anyHealthy := false
++	for _, h := range g.states {
++		if !h.unavailable && h.reason == "" && h.delay > 0 {
++			anyHealthy = true
++		}
++	}
++	if !anyHealthy {
++		// No mass quarantine for timeouts when the path is down. Preserve
++		// explicit TLS, refusal and handshake isolation.
++		for _, h := range g.states {
++			if h.reason == "timeout" {
++				h.reason = ""
++				h.until = time.Time{}
++				h.unavailable = true
++				h.confirmations = 0
++			}
++		}
++		if g.down.IsZero() {
++			g.down = now
++			g.event(now, "degraded", "", "")
++		}
++		g.stats.State = "degraded"
++		steps := []time.Duration{5, 10, 20, 30, 60}
++		g.due = now.Add(steps[g.step]*time.Second + time.Duration(rand.Intn(500))*time.Millisecond)
++		if g.step < len(steps)-1 {
++			g.step++
++		}
++	} else {
++		if !g.down.IsZero() {
++			g.stats.RecoveryMs = now.Sub(g.down).Milliseconds()
++			g.event(now, "restored", "", "")
++			g.down = time.Time{}
++			g.step = 0
++			g.full = now.Add(5 * time.Second)
++		}
++		g.stats.State = "healthy"
++		if g.full.Before(g.due) {
++			g.due = g.full
++		}
++	}
++	if pending {
++		g.stats.State = "checking"
++		g.due = now.Add(2500 * time.Millisecond)
++	}
++	for _, h := range g.states {
++		if h.until.After(now) && h.until.Before(g.due) {
++			g.due = h.until
++		}
++	}
++}
++
++func (g *stabilityGuard) run(ctx context.Context) {
++	ticker := time.NewTicker(time.Second)
++	defer ticker.Stop()
++	for {
++		if ctx.Err() != nil {
++			return
++		}
++		batch := g.plan(time.Now())
++		if batch != nil {
++			delays := make([]uint16, len(batch))
++			plan := g.aiPlan(time.Now(), batch)
++			var checks []int8
++			if plan != nil {
++				checks = make([]int8, len(batch))
++			}
++			var wg sync.WaitGroup
++			sem := make(chan struct{}, 6)
++			for i, p := range batch {
++				if ctx.Err() != nil || g.path != zxapath.Changed.Load() {
++					break
++				}
++				sem <- struct{}{}
++				wg.Add(1)
++				go func(i int, p C.Proxy) {
++					defer wg.Done()
++					defer func() { <-sem }()
++					c, cancel := context.WithTimeout(ctx, g.timeout)
++					defer cancel()
++					d, e := p.URLTest(c, g.url, g.expected)
++					if e == nil && p.AliveForTestUrl(g.url) {
++						delays[i] = d
++						if plan != nil && plan[i] && d > 0 && g.path == zxapath.Changed.Load() {
++							checks[i] = -1
++							if aiHandshake(ctx, p) {
++								checks[i] = 1
++							}
++						}
++					}
++				}(i, p)
++			}
++			wg.Wait()
++			if ctx.Err() != nil {
++				return
++			}
++			// A test host outage alone must not remove every public/relay candidate.
++			// Only use the independent probe for our known, non-business URL.
++			anyOK := false
++			for _, d := range delays {
++				if d > 0 {
++					anyOK = true
++					break
++				}
++			}
++			if !anyOK && len(batch) > 0 && g.url == C.DefaultTestURL && g.path == zxapath.Changed.Load() {
++				fallback := "https://cp.cloudflare.com/generate_204"
++				for i, p := range batch {
++					if i >= 3 || ctx.Err() != nil || g.path != zxapath.Changed.Load() {
++						break
++					}
++					c, cancel := context.WithTimeout(ctx, 2*time.Second)
++					delay, err := p.URLTest(c, fallback, g.expected)
++					cancel()
++					if err == nil && p.AliveForTestUrl(fallback) {
++						delays[i] = delay
++						g.mu.Lock()
++						g.event(time.Now(), "probe", "", "")
++						g.mu.Unlock()
++						break
++					}
++				}
++			}
++			if ctx.Err() == nil {
++				g.complete(time.Now(), batch, delays, checks)
++			}
++		}
++		g.checkExits(ctx, time.Now())
++		select {
++		case <-ctx.Done():
++			return
++		case <-ticker.C:
++		}
++	}
++}
++
++// A failed first write may have already sent bytes. Do not let tunnel.retry
++// create a second connection and replay those bytes.
++type guardedFirstWrite struct{ C.Conn }
++
++func (c *guardedFirstWrite) Write(b []byte) (int, error) {
++	n, e := c.Conn.Write(b)
++	if e != nil {
++		return n, guardedError{e}
++	}
++	return n, nil
++}
++func (c *guardedFirstWrite) Upstream() any { return c.Conn }
+diff --git a/adapter/outboundgroup/stability_test.go b/adapter/outboundgroup/stability_test.go
+new file mode 100644
+index 0000000..d9380e4
+--- /dev/null
++++ b/adapter/outboundgroup/stability_test.go
+@@ -0,0 +1,311 @@
++package outboundgroup
++
++import (
++	"bytes"
++	"context"
++	"crypto/tls"
++	"errors"
++	"fmt"
++	"github.com/metacubex/mihomo/adapter"
++	"github.com/metacubex/mihomo/adapter/outbound"
++	"github.com/metacubex/mihomo/common/zxapath"
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/stretchr/testify/require"
++	"io"
++	"net"
++	"net/http/httptest"
++	"sync"
++	"testing"
++	"time"
++)
++
++func fixture(n int) *stabilityGuard {
++	g := &stabilityGuard{states: map[string]*nodeHealth{}, reject: adapter.NewProxy(outbound.NewReject()), interval: 300 * time.Second, threshold: 2}
++	for i := 0; i < n; i++ {
++		name := fmt.Sprintf("mock-%d", i)
++		p := adapter.NewProxy(outbound.NewBase(outbound.BaseOption{Name: name, Type: C.Vless, UDP: true}))
++		g.nodes = append(g.nodes, p)
++		g.states[name] = &nodeHealth{delay: 100}
++	}
++	return g
++}
++func TestGuardRealDialBudgetAndCooldown(t *testing.T) {
++	g := fixture(3)
++	var calls []string
++	_, err := guardedDial(g, context.Background(), func(p C.Proxy) (int, error) {
++		calls = append(calls, p.Name())
++		if len(calls) == 1 {
++			return 0, errors.New("entry connect error: tls: failed to verify certificate: x509: certificate invalid")
++		}
++		return 0, errors.New("entry connect error: unexpected status: 403 Forbidden")
++	})
++	require.Error(t, err)
++	var stop interface{ StopRetry() }
++	require.ErrorAs(t, err, &stop)
++	require.Equal(t, []string{"mock-0", "mock-1"}, calls)
++	require.Equal(t, "mock-2", g.pick("").Name())
++	s := g.snapshot().(guardStats)
++	require.Equal(t, uint64(1), s.Connections)
++	require.Equal(t, uint64(2), s.Attempts)
++	require.Len(t, s.Isolated, 2)
++	require.Equal(t, "certificate", s.Isolated[0].Reason)
++	require.Equal(t, "entry403", s.Isolated[1].Reason)
++	now := time.Now().Add(31 * time.Minute)
++	g.finish(now, g.nodes, []uint16{1, 2, 3})
++	require.Len(t, g.snapshot().(guardStats).Isolated, 2)
++	g.finish(now.Add(3*time.Second), g.nodes, []uint16{1, 2, 3})
++	require.Empty(t, g.snapshot().(guardStats).Isolated)
++}
++func TestGuardOutage(t *testing.T) {
++	g := fixture(53)
++	g.prefer("mock-1")
++	now := time.Now()
++	batch := g.plan(now)
++	require.Len(t, batch, 53)
++	g.finish(now, batch, make([]uint16, 53))
++	require.Equal(t, g.reject, g.pick(""))
++	calls := 0
++	_, err := guardedDial(g, context.Background(), func(p C.Proxy) (int, error) { calls++; return 1, nil })
++	require.Error(t, err)
++	require.Zero(t, calls)
++	for _, gap := range []int{5, 10, 20, 30, 60, 60} {
++		g.schedule(now)
++		require.Nil(t, g.plan(now.Add(time.Duration(gap-1)*time.Second)))
++		now = now.Add(time.Duration(gap+1) * time.Second)
++		batch = g.plan(now)
++		require.Len(t, batch, 3)
++		g.finish(now, batch, []uint16{0, 0, 0})
++	}
++	zxapath.Changed.Store(now.UnixMilli())
++	defer zxapath.Changed.Store(0)
++	require.Nil(t, g.plan(now.Add(2*time.Second)))
++	batch = g.plan(now.Add(3 * time.Second))
++	require.Len(t, batch, 3)
++	g.finish(now.Add(3*time.Second), batch, []uint16{30, 0, 0})
++	require.Equal(t, g.reject, g.pick(""))
++	batch = g.plan(now.Add(6 * time.Second))
++	g.finish(now.Add(6*time.Second), batch, []uint16{31, 0, 0})
++	require.Equal(t, "mock-1", g.pick("").Name())
++	require.Positive(t, g.stats.RecoveryMs)
++}
++func TestGuardClassify(t *testing.T) {
++	for _, msg := range []string{"HTTP 400 upstream_error", "HTTP 429", "HTTP 503", "unexpected status: 403 Forbidden", "dns resolve failed"} {
++		_, cool := failure(errors.New(msg))
++		require.Zero(t, cool)
++	}
++	g := fixture(2)
++	now := time.Now()
++	g.result("mock-0", context.DeadlineExceeded, now)
++	require.Empty(t, g.snapshot().(guardStats).Isolated)
++	g.result("mock-0", context.DeadlineExceeded, now.Add(time.Second))
++	require.Equal(t, "mock-1", g.pick("").Name())
++	g.result("mock-1", context.DeadlineExceeded, now.Add(time.Second))
++	g.result("mock-1", context.DeadlineExceeded, now.Add(2*time.Second))
++	require.Len(t, g.snapshot().(guardStats).Isolated, 1)
++}
++func TestGuardConcurrent(t *testing.T) {
++	g := fixture(4)
++	var wg sync.WaitGroup
++	for i := 0; i < 100; i++ {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			g.prefer("mock-0")
++			g.pick("")
++			g.snapshot()
++			g.result("mock-0", errors.New("connection refused"), time.Now())
++		}()
++	}
++	wg.Wait()
++	require.Len(t, g.snapshot().(guardStats).Isolated, 1)
++}
++func TestGuardStreamSurvivesSwitch(t *testing.T) {
++	g := fixture(2)
++	client, server := net.Pipe()
++	defer client.Close()
++	defer server.Close()
++	client.SetDeadline(time.Now().Add(5 * time.Second))
++	stream, err := guardedDial(g, context.Background(), func(p C.Proxy) (C.Conn, error) { return outbound.NewConn(client, p), nil })
++	require.NoError(t, err)
++	payload := bytes.Repeat([]byte("upload"), 1<<20)
++	done := make(chan error, 1)
++	go func() {
++		_, err := server.Write([]byte("data: before\n\n"))
++		if err == nil {
++			b := make([]byte, len(payload))
++			_, err = io.ReadFull(server, b)
++			if !bytes.Equal(b, payload) {
++				err = errors.New("body mismatch")
++			}
++		}
++		if err == nil {
++			_, err = server.Write([]byte("data: after\n\n"))
++		}
++		done <- err
++	}()
++	b := make([]byte, len("data: before\n\n"))
++	_, err = io.ReadFull(stream, b)
++	require.NoError(t, err)
++	require.Equal(t, "data: before\n\n", string(b))
++	_, err = stream.Write(payload[:1024])
++	require.NoError(t, err)
++	g.result("mock-0", errors.New("connection refused"), time.Now())
++	require.Equal(t, "mock-1", g.pick("").Name())
++	_, err = stream.Write(payload[1024:])
++	require.NoError(t, err)
++	b = b[:len("data: after\n\n")]
++	_, err = io.ReadFull(stream, b)
++	require.NoError(t, err)
++	require.Equal(t, "data: after\n\n", string(b))
++	require.NoError(t, <-done)
++	require.Equal(t, uint64(1), g.stats.Attempts)
++}
++
++func TestGuardStalePath(t *testing.T) {
++	g := fixture(3)
++	now := time.Now()
++	batch := g.plan(now)
++	zxapath.Changed.Store(now.UnixMilli())
++	defer zxapath.Changed.Store(0)
++	g.finish(now, batch, []uint16{0, 0, 0})
++	require.Zero(t, g.stats.Rounds)
++	require.NotEqual(t, g.reject, g.pick(""))
++	require.Nil(t, g.plan(now.Add(time.Second)))
++	require.Len(t, g.plan(now.Add(3*time.Second)), 3)
++}
++
++func TestGuardNoSecondWrite(t *testing.T) {
++	client, server := net.Pipe()
++	server.Close()
++	defer client.Close()
++	c := guardedFirstWrite{outbound.NewConn(client, fixture(1).nodes[0])}
++	_, err := c.Write([]byte("hello"))
++	var stop interface{ StopRetry() }
++	require.ErrorAs(t, err, &stop)
++}
++
++func TestGuardDNSAndSharedTimeout(t *testing.T) {
++	g := fixture(3)
++	now := time.Now()
++	zxapath.DirectFailure.Store(now.UnixMilli())
++	defer zxapath.DirectFailure.Store(0)
++	for _, p := range g.nodes {
++		g.result(p.Name(), errors.New("dns resolve failed"), now)
++		g.result(p.Name(), context.DeadlineExceeded, now)
++	}
++	require.Empty(t, g.snapshot().(guardStats).Isolated)
++	require.True(t, g.snapshot().(guardStats).DirectFailure)
++}
++
++func aiFixture(n int) *stabilityGuard {
++	g := fixture(n)
++	g.ai = true
++	g.interval = 30 * time.Second
++	g.misses = map[string]time.Time{}
++	return g
++}
++
++func TestAIDifferentialCooldown(t *testing.T) {
++	now := time.Now()
++	g := aiFixture(2)
++	require.Equal(t, []bool{true, true}, g.aiPlan(now, g.nodes))
++	g.complete(now, g.nodes, []uint16{10, 15}, []int8{-1, 1})
++	require.Empty(t, g.snapshot().(guardStats).Isolated)
++	require.Equal(t, []bool{false, false}, g.aiPlan(now.Add(30*time.Second), g.nodes))
++	now = now.Add(90 * time.Second)
++	require.Equal(t, []bool{true, true}, g.aiPlan(now, g.nodes))
++	g.complete(now, g.nodes, []uint16{10, 15}, []int8{-1, 1})
++	require.Equal(t, "mock-1", g.pick("").Name())
++	stats := g.snapshot().(guardStats)
++	require.Equal(t, "backendTLS", stats.Isolated[0].Reason)
++	require.Equal(t, now.Add(2*time.Minute).UnixMilli(), stats.Isolated[0].Until)
++	require.Equal(t, 1, stats.Backend.Passed)
++	require.Equal(t, 2, stats.Backend.Tested)
++	now = now.Add(2 * time.Minute)
++	g.complete(now, g.nodes, []uint16{10, 15}, []int8{-1, 1})
++	require.Equal(t, "mock-1", g.pick("").Name())
++	now = now.Add(2 * time.Minute)
++	g.complete(now, g.nodes, []uint16{10, 15}, []int8{1, 1})
++	require.Len(t, g.snapshot().(guardStats).Isolated, 1)
++	g.complete(now.Add(3*time.Second), g.nodes, []uint16{10, 15}, []int8{1, 0})
++	require.Empty(t, g.snapshot().(guardStats).Isolated)
++}
++func TestAISharedFailureAndPath(t *testing.T) {
++	g := aiFixture(2)
++	now := time.Now()
++	for _, checks := range [][]int8{{-1, 1}, {-1, -1}, {-1, -1}, {-1, 1}} {
++		g.complete(now, g.nodes, []uint16{20, 25}, checks)
++		require.Empty(t, g.snapshot().(guardStats).Isolated)
++		now = now.Add(90 * time.Second)
++	}
++	g.nextAI = now.Add(time.Minute)
++	zxapath.Changed.Store(now.UnixMilli())
++	defer zxapath.Changed.Store(0)
++	g.complete(now, g.nodes, []uint16{20, 25}, []int8{-1, 1})
++	require.Nil(t, g.plan(now))
++	require.Empty(t, g.misses)
++	require.Nil(t, g.snapshot().(guardStats).Backend)
++	batch := g.plan(now.Add(3 * time.Second))
++	require.Equal(t, []bool{true, true}, g.aiPlan(now.Add(3*time.Second), batch))
++	require.Nil(t, fixture(2).aiPlan(now, batch))
++}
++
++func TestAIStickyAndManual(t *testing.T) {
++	g := aiFixture(2)
++	now := time.Now()
++	g.result("mock-1", nil, now.Add(-8*time.Minute))
++	require.Equal(t, "mock-1", g.pick("").Name())
++	g.prefer("mock-0")
++	require.Equal(t, "mock-0", g.pick("").Name())
++	g.result("mock-0", errors.New("connection refused"), now)
++	require.Equal(t, "mock-1", g.pick("").Name())
++}
++func TestAINoIsolationUnlessPeerReady(t *testing.T) {
++	g := aiFixture(2)
++	now := time.Now()
++	g.complete(now, g.nodes, []uint16{10, 20}, []int8{-1, 1})
++	g.states["mock-1"].unavailable = true
++	g.complete(now.Add(90*time.Second), g.nodes, []uint16{10, 20}, []int8{-1, 1})
++	require.Equal(t, "mock-0", g.pick("").Name())
++}
++
++type aiLoopPeer struct {
++	C.Proxy
++	m    *C.Metadata
++	conn net.Conn
++}
++
++func (p *aiLoopPeer) DialContext(ctx context.Context, m *C.Metadata) (C.Conn, error) {
++	p.m = m
++	return outbound.NewConn(p.conn, p.Proxy), nil
++}
++
++// Use an in-memory pipe, never the external service. Check both SNI and
++// rejection of a certificate issued for another host.
++func TestAIHandshakeVerifiesPeer(t *testing.T) {
++	fixtureServer := httptest.NewTLSServer(nil)
++	defer fixtureServer.Close()
++	client, server := net.Pipe()
++	defer client.Close()
++	defer server.Close()
++	peer := &aiLoopPeer{Proxy: fixture(1).nodes[0], conn: client}
++	seen := make(chan string, 1)
++	go func() {
++		defer server.Close()
++		config := fixtureServer.TLS.Clone()
++		config.GetConfigForClient = func(info *tls.ClientHelloInfo) (*tls.Config, error) {
++			seen <- info.ServerName
++			return nil, nil
++		}
++		_ = tls.Server(server, config).Handshake()
++	}()
++	require.False(t, aiHandshake(context.Background(), peer))
++	require.Equal(t, "daily-cloudcode-pa.googleapis.com", peer.m.Host)
++	require.Equal(t, uint16(443), peer.m.DstPort)
++	select {
++	case host := <-seen:
++		require.Equal(t, peer.m.Host, host)
++	case <-time.After(time.Second):
++		t.Fatal("missing client hello")
++	}
++}
+diff --git a/adapter/outboundgroup/urltest.go b/adapter/outboundgroup/urltest.go
+index 64e4def..d9c8f30 100644
+--- a/adapter/outboundgroup/urltest.go
++++ b/adapter/outboundgroup/urltest.go
+@@ -49,12 +49,19 @@ func (u *URLTest) Set(name string) error {
+ }
+ 
+ func (u *URLTest) ForceSet(name string) {
++	if u.guard != nil {
++		u.guard.prefer(name)
++		return
++	}
+ 	u.selected = name
+ 	u.fastSingle.Reset()
+ }
+ 
+ // DialContext implements C.ProxyAdapter
+ func (u *URLTest) DialContext(ctx context.Context, metadata *C.Metadata) (c C.Conn, err error) {
++	if u.guard != nil {
++		return u.guard.tcp(ctx, metadata, u)
++	}
+ 	proxy := u.fast(true)
+ 	c, err = proxy.DialContext(ctx, metadata)
+ 	if err == nil {
+@@ -78,6 +85,9 @@ func (u *URLTest) DialContext(ctx context.Context, metadata *C.Metadata) (c C.Co
+ 
+ // ListenPacketContext implements C.ProxyAdapter
+ func (u *URLTest) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (C.PacketConn, error) {
++	if u.guard != nil {
++		return u.guard.udp(ctx, metadata, u)
++	}
+ 	proxy := u.fast(true)
+ 	pc, err := proxy.ListenPacketContext(ctx, metadata)
+ 	if err == nil {
+@@ -101,6 +111,9 @@ func (u *URLTest) healthCheck() {
+ }
+ 
+ func (u *URLTest) fast(touch bool) C.Proxy {
++	if u.guard != nil {
++		return u.guard.pick("")
++	}
+ 	elm, _, shared := u.fastSingle.Do(func() (C.Proxy, error) {
+ 		proxies := u.GetProxies(touch)
+ 		if u.selected != "" {
+@@ -173,7 +186,8 @@ func (u *URLTest) MarshalJSON() ([]byte, error) {
+ 		"all":            all,
+ 		"testUrl":        u.testUrl,
+ 		"expectedStatus": u.expectedStatus,
+-		"fixed":          u.selected,
++		"fixed":          u.guard.preference(&u.selected),
++		"zxa":            u.guard.snapshot(),
+ 		"hidden":         u.Hidden(),
+ 		"icon":           u.Icon(),
+ 		"emptyFallback":  u.EmptyFallback().Name(),
+@@ -217,5 +231,6 @@ func NewURLTest(option GroupCommonOption, urlTestOption URLTestOption, emptyFall
+ 		tolerance:      urlTestOption.Tolerance,
+ 	}
+ 
++	urlTest.enableStability(option)
+ 	return urlTest, nil
+ }
+diff --git a/common/zxapath/path.go b/common/zxapath/path.go
+new file mode 100644
+index 0000000..7489558
+--- /dev/null
++++ b/common/zxapath/path.go
+@@ -0,0 +1,14 @@
++// Package zxapath publishes path events without retaining references to old profiles.
++package zxapath
++
++import (
++	"sync/atomic"
++	"time"
++)
++
++var Changed atomic.Int64
++
++func Notify() { Changed.Store(time.Now().UnixMilli()) }
++
++// Direct failures provide supporting evidence only. No destinations are recorded.
++var DirectFailure, DNSFailure atomic.Int64
+diff --git a/listener/sing_tun/server.go b/listener/sing_tun/server.go
+index 5415b25..a4df37d 100644
+--- a/listener/sing_tun/server.go
++++ b/listener/sing_tun/server.go
+@@ -14,6 +14,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/metacubex/mihomo/adapter/inbound"
++	"github.com/metacubex/mihomo/common/zxapath"
+ 	"github.com/metacubex/mihomo/component/dialer"
+ 	"github.com/metacubex/mihomo/component/iface"
+ 	"github.com/metacubex/mihomo/component/resolver"
+@@ -369,6 +370,7 @@ func New(options LC.Tun, tunnel C.Tunnel, additions ...inbound.Addition) (l *Lis
+ 			} else {
+ 				log.Errorln("[TUN] default interface lost by monitor")
+ 			}
++			zxapath.Notify()
+ 			iface.FlushCache()
+ 			resolver.ResetConnection() // reset resolver's connection after default interface changed
+ 		})
+diff --git a/tunnel/stability_test.go b/tunnel/stability_test.go
+new file mode 100644
+index 0000000..946ce02
+--- /dev/null
++++ b/tunnel/stability_test.go
+@@ -0,0 +1,68 @@
++package tunnel
++
++import (
++	"context"
++	"errors"
++	"testing"
++
++	C "github.com/metacubex/mihomo/constant"
++	R "github.com/metacubex/mihomo/rules"
++)
++
++type terminalError struct{ error }
++
++func (terminalError) StopRetry() {}
++func TestTerminalDialBudget(t *testing.T) {
++	n := 0
++	_, err := retry(context.Background(), func(context.Context) (int, error) {
++		n++
++		return 0, terminalError{errors.New("no healthy proxy")}
++	}, func(error) {})
++	if err == nil || n != 1 {
++		t.Fatalf("unexpected retry count %d", n)
++	}
++}
++
++func TestManagedUDPGuard(t *testing.T) {
++	oldRules, oldProxies := rules, proxies
++	defer func() { rules, proxies = oldRules, oldProxies }()
++	for _, host := range []string{"vip.qimux.com", "daily-cloudcode-pa.googleapis.com"} {
++		primary, err := R.ParseRule("DOMAIN", host, "target", nil, nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		fallback, err := R.ParseRule("AND", "((NETWORK,UDP),(DOMAIN,"+host+"))", "REJECT", nil, nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		rules = []C.Rule{primary, fallback}
++		for _, udp := range []bool{true, false} {
++			proxies = map[string]C.Proxy{
++				"DIRECT": &mockRoute{name: "DIRECT", udp: true},
++				"REJECT": &mockRoute{name: "REJECT", udp: true},
++				"target": &mockRoute{name: "target", udp: udp},
++			}
++			for _, network := range []C.NetWork{C.UDP, C.TCP} {
++				proxy, _, err := match(&C.Metadata{Host: host, NetWork: network}, C.RuleMatchHelper{})
++				want := "target"
++				if network == C.UDP && !udp {
++					want = "REJECT"
++				}
++				if err != nil || proxy.Name() != want {
++					t.Fatalf("%s: wanted %s got %s", host, want, proxy.Name())
++				}
++			}
++		}
++	}
++}
++
++type mockRoute struct {
++	C.Proxy
++	name string
++	udp  bool
++}
++
++func (p *mockRoute) Type() C.AdapterType              { return C.Vless }
++func (p *mockRoute) Name() string                     { return p.name }
++func (p *mockRoute) Unwrap(*C.Metadata, bool) C.Proxy { return nil }
++func (p *mockRoute) SupportUDP() bool                 { return p.udp }
+diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
+index 86dbc14..e3c0378 100644
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -15,6 +15,7 @@ import (
+ 	"github.com/metacubex/mihomo/common/atomic"
+ 	N "github.com/metacubex/mihomo/common/net"
+ 	"github.com/metacubex/mihomo/common/utils"
++	"github.com/metacubex/mihomo/common/zxapath"
+ 	"github.com/metacubex/mihomo/component/loopback"
+ 	"github.com/metacubex/mihomo/component/nat"
+ 	"github.com/metacubex/mihomo/component/process"
+@@ -229,7 +230,17 @@ func RuleProviders() map[string]P.RuleProvider {
+ // UpdateProxies handle update proxies
+ func UpdateProxies(newProxies map[string]C.Proxy, newProviders map[string]P.ProxyProvider) {
+ 	configMux.Lock()
++	for _, p := range proxies {
++		if g, ok := p.Adapter().(interface{ ZXAActive(bool) }); ok {
++			g.ZXAActive(false)
++		}
++	}
+ 	proxies = newProxies
++	for _, p := range proxies {
++		if g, ok := p.Adapter().(interface{ ZXAActive(bool) }); ok {
++			g.ZXAActive(true)
++		}
++	}
+ 	providers = newProviders
+ 	configMux.Unlock()
+ }
+@@ -608,6 +619,13 @@ func handleTCPConn(connCtx C.ConnContext) {
+ 		logMetadataErr(metadata, rule, proxy, err)
+ 	})
+ 	if err != nil {
++		if proxy.Type() == C.Direct {
++			now := time.Now().UnixMilli()
++			zxapath.DirectFailure.Store(now)
++			if errors.Is(err, resolver.ErrIPNotFound) || strings.Contains(err.Error(), "resolve failed") {
++				zxapath.DNSFailure.Store(now)
++			}
++		}
+ 		return
+ 	}
+ 	logMetadata(metadata, rule, remoteConn)
+@@ -721,6 +739,10 @@ func getRules(metadata *C.Metadata) []C.Rule {
+ }
+ 
+ func shouldStopRetry(err error) bool {
++	var terminal interface{ StopRetry() }
++	if errors.As(err, &terminal) {
++		return true
++	}
+ 	if errors.Is(err, resolver.ErrIPNotFound) {
+ 		return true
+ 	}

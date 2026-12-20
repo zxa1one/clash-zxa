@@ -4,6 +4,23 @@ import { readFile } from 'fs/promises'
 import { app, ipcMain } from 'electron'
 import i18next from 'i18next'
 import {
+  exitKeys,
+  IP_ENDPOINTS,
+  type ExitKey,
+  type ExitResult,
+  type IPProvider
+} from '../../shared/network-exits'
+import { availableExits, exitRules } from '../core/exitRules'
+import { probeExit } from '../core/exitProbe'
+import {
+  getProfileRules,
+  saveProfileRules,
+  importProfileRules,
+  exportProfileRules,
+  ruleWriteQueue
+} from '../config/profileRules'
+import {
+  activeConnections,
   mihomoChangeProxy,
   mihomoCloseAllConnections,
   mihomoCloseConnection,
@@ -226,7 +243,9 @@ async function getRuleStr(id: string): Promise<string> {
 }
 
 async function setRuleStr(id: string, str: string): Promise<void> {
-  await atomicWriteFile(rulePath(id), str, { encoding: 'utf8' })
+  await ruleWriteQueue.run(() =>
+    atomicWriteFile(rulePath(id), str, { encoding: 'utf8', mode: 0o600 })
+  )
 }
 
 async function getSmartOverrideContent(): Promise<string | null> {
@@ -236,6 +255,38 @@ async function getSmartOverrideContent(): Promise<string | null> {
   } catch {
     return null
   }
+}
+
+const probeBatches = new WeakMap<IMihomoConfig, Map<string, Promise<ExitResult>>>()
+async function fetchNetworkExit(key: ExitKey, provider: IPProvider): Promise<ExitResult> {
+  if (!exitKeys.includes(key) || !Object.hasOwn(IP_ENDPOINTS, provider))
+    return { status: 'unavailable' }
+  const cfg = await getRuntimeConfig()
+  if (!cfg) return { status: 'failed' }
+  const groups = cfg['proxy-groups'] ?? []
+  if (!availableExits(groups).includes(key)) return { status: 'unavailable' }
+  const routes = exitRules(groups)
+  if (
+    !routes.every((rule, i) => cfg.rules?.[i] === rule) ||
+    !cfg['mixed-port'] ||
+    ((await getControledMihomoConfig()).mode ?? 'rule') !== 'rule'
+  )
+    return { status: 'failed' }
+  let probesInFlight = probeBatches.get(cfg)
+  if (!probesInFlight) {
+    probesInFlight = new Map()
+    probeBatches.set(cfg, probesInFlight)
+  }
+  const id = key + '/' + provider
+  const pending = probesInFlight.get(id)
+  if (pending) return pending
+  const task = probeExit(key, provider, cfg['mixed-port'], activeConnections)
+    .then(async (result): Promise<ExitResult> =>
+      cfg === (await getRuntimeConfig()) ? result : { status: 'failed' }
+    )
+    .finally(() => probesInFlight.delete(id))
+  probesInFlight.set(id, task)
+  return task
 }
 
 async function fetchIPInfo(url: string): Promise<unknown> {
@@ -333,6 +384,10 @@ const asyncHandlers: Record<string, AsyncFn> = {
   getRuntimeConfig,
   getRuntimeConfigStr,
   getSmartOverrideContent,
+  getProfileRules,
+  saveProfileRules,
+  importProfileRules,
+  exportProfileRules,
   getRuleStr,
   setRuleStr,
   getLocalConfig,
@@ -429,6 +484,7 @@ const asyncHandlers: Record<string, AsyncFn> = {
   generateGistAgeKeyPair,
   exportGistAgeSecretKey,
   fetchIPInfo,
+  fetchNetworkExit,
   measureLatency,
   getImageDataURL,
   readImageFileDataURL,

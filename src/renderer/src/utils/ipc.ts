@@ -1,4 +1,6 @@
 import { TitleBarOverlayOptions } from 'electron'
+import type { ExitKey, ExitResult, IPProvider } from '../../../shared/network-exits'
+import type { ProfileRules, ProfileRuleChange } from '../../../shared/profile-rules'
 import type {
   TrafficUsageAggregate,
   TrafficUsageBreakdownQuery,
@@ -114,6 +116,14 @@ interface IpcApi {
   convertMrsRuleset: (path: string, behavior: string) => Promise<string>
   getRuntimeConfig: () => Promise<IMihomoConfig>
   getRuntimeConfigStr: () => Promise<string>
+  getProfileRules: (id: string) => Promise<ProfileRules>
+  saveProfileRules: (
+    id: string,
+    revision: string,
+    change: ProfileRuleChange
+  ) => Promise<ProfileRules>
+  importProfileRules: () => Promise<string[] | null>
+  exportProfileRules: (id: string, revision: string) => Promise<boolean>
   getRuleStr: (id: string) => Promise<string>
   setRuleStr: (id: string, str: string) => Promise<void>
   getLocalConfig: () => Promise<import('../../../shared/local-config').LocalState>
@@ -263,6 +273,7 @@ interface IpcApi {
   getGistUrl: () => Promise<string>
   generateGistAgeKeyPair: () => Promise<{ secretKey: string; recipient: string }>
   exportGistAgeSecretKey: () => Promise<boolean>
+  fetchNetworkExit: (key: ExitKey, provider: IPProvider) => Promise<ExitResult>
   fetchIPInfo: (url: string) => Promise<unknown>
   measureLatency: (url: string) => Promise<number | null>
   getImageDataURL: (url: string) => Promise<string>
@@ -349,6 +360,10 @@ export const {
   convertMrsRuleset,
   getRuntimeConfig,
   getRuntimeConfigStr,
+  getProfileRules,
+  saveProfileRules,
+  importProfileRules,
+  exportProfileRules,
   getRuleStr,
   setRuleStr,
   getLocalConfig,
@@ -461,6 +476,7 @@ export const {
   generateGistAgeKeyPair,
   exportGistAgeSecretKey,
   fetchIPInfo,
+  fetchNetworkExit,
   measureLatency,
   getImageDataURL,
   relaunchApp,

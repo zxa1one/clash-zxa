@@ -3,6 +3,7 @@ import vm from 'vm'
 import { existsSync, writeFileSync } from 'fs'
 import path from 'path'
 import { isIP } from 'net'
+import { applyLayer, type RuleLayer } from '../../shared/profile-rules'
 import {
   getControledMihomoConfig,
   getProfileConfig,
@@ -28,6 +29,9 @@ import { DEFAULT_CONTROL_DNS, DEFAULT_CONTROL_SNIFF } from '../../shared/appConf
 import { atomicWriteFile } from '../utils/safeFile'
 import { compileLocalRuntime } from '../local/service'
 import { isLocalProfile } from '../../shared/local-config'
+import { pandaOverride, stabilityEnabled, stabilityOverride } from '../../shared/stability'
+import { applyPandaAI, applyStability } from './stability'
+import { exitRules } from './exitRules'
 import { evaluateDnsOverrideGuard, type DnsOverrideGuardResult } from './dnsOverrideGuard'
 
 const factoryLogger = createLogger('Factory')
@@ -44,6 +48,7 @@ interface GenerateProfileOptions {
   // 调用方已读取的全局 override id 集合：给出时不再自行读取，生成所用的集合与调用方记录的完全一致
   //（插件订阅校验用它把"参与校验的集合"绑定到校验本身）
   globalOverrideIds?: string[]
+  ruleFileContent?: string
   outputPath?: string
   updateRuntimeConfig?: boolean
 }
@@ -184,7 +189,34 @@ export async function generateProfile(
     overrideIds.normal,
     ageSecretKey
   )
-  const profileWithRuleOverride = await applyRuleOverride(profileId, profileWithNormalOverride)
+  const profileWithRuleOverride = await applyRuleOverride(
+    profileId,
+    profileWithNormalOverride,
+    options.ruleFileContent
+  )
+  // zxaRules.replace may replace the entire original rule list. Apply the subscription
+  // enhancement only to the runtime copy, never the rules edited/saved by the user.
+  if (
+    !local &&
+    profileId &&
+    overrideIds.normal.includes(stabilityOverride) &&
+    stabilityEnabled(currentProfileItem, appConfig)
+  ) {
+    const warnings = applyStability(
+      profileWithRuleOverride,
+      appConfig.stabilityProfiles?.[profileId]?.tcp
+    )
+    for (const warning of warnings) factoryLogger.warn(warning)
+  }
+  if (
+    !local &&
+    profileId &&
+    currentProfileItem?.override?.includes(pandaOverride) &&
+    overrideIds.normal.includes(pandaOverride) &&
+    appConfig.stabilityProfiles?.[profileId]?.enabled !== false
+  ) {
+    applyPandaAI(profileWithRuleOverride)
+  }
   const currentProfile = await applyOverrides(
     profileWithRuleOverride,
     overrideIds.smart,
@@ -235,6 +267,8 @@ export async function generateProfile(
     delete partialProfile['external-ui']
     delete partialProfile['external-ui-url']
   }
+  const probes = exitRules(profile['proxy-groups'] ?? [])
+  if (probes.length) profile.rules = [...probes, ...(profile.rules ?? [])] as unknown as []
   const nextRuntimeConfigStr = stringify(profile)
   const coreProfile = { ...profile }
   // 日志解析启动检测需要基础日志；预览和 Gist 保留用户的实际配置。
@@ -257,61 +291,62 @@ export async function generateProfile(
   return { profileId, dnsGuard }
 }
 
+export interface RuleFile {
+  prepend?: string[]
+  append?: string[]
+  delete?: string[]
+  zxaRules?: RuleLayer
+}
+
+export async function getRuleBase(item: IProfileItem): Promise<IMihomoConfig> {
+  const ids = await getOrderedOverrideIds(item.id, item.override)
+  return applyOverrides(await getProfile(item.id), ids.normal, item.ageSecretKey ?? '')
+}
+
+export function mergeProfileRules(original: string[], ruleData: RuleFile): string[] {
+  let rules = [...original]
+  if (ruleData.prepend?.length) {
+    const { normalRules: prependRules, insertRules } = processRulesWithOffset(
+      ruleData.prepend,
+      rules
+    )
+    rules = [...prependRules, ...insertRules]
+  }
+
+  if (ruleData.append?.length) {
+    const { normalRules: appendRules, insertRules } = processRulesWithOffset(
+      ruleData.append,
+      rules,
+      true
+    )
+    rules = [...insertRules, ...appendRules]
+  }
+
+  if (ruleData.delete?.length) {
+    const deleteSet = new Set(ruleData.delete)
+    rules = rules.filter((rule) => {
+      const ruleStr = Array.isArray(rule) ? rule.join(',') : rule
+      return !deleteSet.has(ruleStr)
+    })
+  }
+
+  return applyLayer(rules, ruleData.zxaRules)
+}
+
 async function applyRuleOverride(
   current: string | undefined,
-  profile: IMihomoConfig
+  profile: IMihomoConfig,
+  candidate?: string
 ): Promise<IMihomoConfig> {
   try {
-    const ruleFilePath = rulePath(current || 'default')
-    if (!existsSync(ruleFilePath)) {
-      return profile
-    }
-
-    const ruleFileContent = await readFile(ruleFilePath, 'utf-8')
-    const ruleData = parse(ruleFileContent) as {
-      prepend?: string[]
-      append?: string[]
-      delete?: string[]
-    } | null
-
-    if (!ruleData || typeof ruleData !== 'object') {
-      return profile
-    }
-
-    if (!profile.rules) {
-      profile.rules = [] as unknown as []
-    }
-
-    let rules = [...profile.rules] as unknown as string[]
-
-    if (ruleData.prepend?.length) {
-      const { normalRules: prependRules, insertRules } = processRulesWithOffset(
-        ruleData.prepend,
-        rules
-      )
-      rules = [...prependRules, ...insertRules]
-    }
-
-    if (ruleData.append?.length) {
-      const { normalRules: appendRules, insertRules } = processRulesWithOffset(
-        ruleData.append,
-        rules,
-        true
-      )
-      rules = [...insertRules, ...appendRules]
-    }
-
-    if (ruleData.delete?.length) {
-      const deleteSet = new Set(ruleData.delete)
-      rules = rules.filter((rule) => {
-        const ruleStr = Array.isArray(rule) ? rule.join(',') : rule
-        return !deleteSet.has(ruleStr)
-      })
-    }
-
-    profile.rules = rules as unknown as []
+    const file = rulePath(current || 'default')
+    if (candidate === undefined && !existsSync(file)) return profile
+    const ruleData = parse<RuleFile>(candidate ?? (await readFile(file, 'utf-8')))
+    if (!ruleData || typeof ruleData !== 'object') return profile
+    profile.rules = mergeProfileRules(profile.rules ?? [], ruleData) as []
     return profile
   } catch (error) {
+    if (candidate !== undefined) throw error
     factoryLogger.error('Failed to read or apply rule file', error)
     return profile
   }

@@ -23,6 +23,7 @@ import {
 } from './utils/network-info'
 import {
   fetchIPInfo,
+  fetchNetworkExit,
   getAppConfig,
   getControledMihomoConfig,
   measureLatency,
@@ -117,7 +118,10 @@ function Panel({ provider, mode }: { provider: IPProvider; mode?: string }): Rea
     let alive = true
     setIp(undefined)
     setLatency([])
-    void fetchIPInfo(IP_ENDPOINTS[provider])
+    void fetchNetworkExit('public', provider)
+      .then((result) =>
+        result.status === 'unavailable' ? fetchIPInfo(IP_ENDPOINTS[provider]) : (result.data ?? {})
+      )
       .then((result) => {
         const data = parseProvider(provider, result as Record<string, unknown>)
         if (alive) setIp(data.ip ? data : null)

@@ -104,8 +104,8 @@ export async function importLocalProfileContent(content: string): Promise<void> 
   if (result.errors.length) throw new Error(result.errors.join('\n'))
 }
 
-export async function getLocalState(): Promise<LocalState> {
-  const profileId = await activeLocalProfileId()
+export async function getLocalState(selectedId?: string): Promise<LocalState> {
+  const profileId = selectedId ?? (await activeLocalProfileId())
   const statePath = profilePath(profileId)
   const legacyPath = localConfigPath()
   const readPath = existsSync(statePath)
@@ -114,6 +114,7 @@ export async function getLocalState(): Promise<LocalState> {
       ? legacyPath
       : statePath
   if (!existsSync(readPath)) {
+    if (selectedId && selectedId !== 'local') throw new Error('所选本地配置不存在')
     if (profileId !== 'local') {
       try {
         const { getProfileStr } = await import('../config/profile')
@@ -127,7 +128,9 @@ export async function getLocalState(): Promise<LocalState> {
   let raw: unknown
   try {
     raw = parse(await readFile(readPath, 'utf8'))
+    if (selectedId && (!raw || typeof raw !== 'object' || Array.isArray(raw))) throw new Error()
   } catch {
+    if (selectedId) throw new Error('无法读取所选本地配置')
     return defaultState()
   }
   if (!raw || typeof raw !== 'object') return defaultState()
@@ -141,14 +144,14 @@ export async function getLocalState(): Promise<LocalState> {
     published: mergeDraft(value.published, base.published)
   }
 }
-export async function saveLocalState(state: LocalState): Promise<void> {
+export async function saveLocalState(state: LocalState, selectedId?: string): Promise<void> {
   await mkdir(mihomoWorkDir(), { recursive: true })
-  const profileId = await activeLocalProfileId()
+  const profileId = selectedId ?? (await activeLocalProfileId())
   const result = compileLocalConfig(await resolveLocalDraft(state.draft), await getSharedConfig())
   if (result.errors.length) throw new Error(result.errors.join('\n'))
   await mkdir(path.dirname(profilePath(profileId)), { recursive: true })
   await atomicWriteFile(profilePath(profileId), result.yaml, { encoding: 'utf8' })
-  await rm(localConfigPath(), { force: true })
+  if (profileId === 'local') await rm(localConfigPath(), { force: true })
   for (const window of BrowserWindow.getAllWindows()) {
     window.webContents.send('controledMihomoConfigUpdated')
   }
@@ -169,16 +172,16 @@ export async function compileAndWriteLocal(
   await atomicWriteFile(mihomoWorkConfigPath('work'), result.yaml, { encoding: 'utf8' })
   return result
 }
-export async function isLocalProfileActive(): Promise<boolean> {
+export async function isLocalProfileActive(selectedId?: string): Promise<boolean> {
   const { getProfileConfig, getProfileItem } = await import('../config/profile')
   const { current } = await getProfileConfig()
-  return isLocalProfile(await getProfileItem(current))
+  return (!selectedId || current === selectedId) && isLocalProfile(await getProfileItem(current))
 }
 
 export async function commitLocalState(
   state: LocalState,
   next: LocalState,
-  options: { shared?: LocalSharedConfig } = {}
+  options: { shared?: LocalSharedConfig; selectedId?: string } = {}
 ): Promise<LocalPreview> {
   const previousShared = await getSharedConfig()
   const shared = structuredClone(options.shared ?? previousShared)
@@ -217,7 +220,6 @@ export async function commitLocalState(
     import('../core/mihomoApi')
   ])
   const appConfig = await getAppConfig()
-  const active = await isLocalProfileActive()
   const candidate = path.join(mihomoWorkDir(), '.local-candidate.yaml')
   await mkdir(mihomoWorkDir(), { recursive: true })
   try {
@@ -235,7 +237,8 @@ export async function commitLocalState(
   const { writeLocalSharedConfig } = await import('../config/controledMihomo')
   try {
     if (sharedChanged) await writeLocalSharedConfig(shared)
-    await saveLocalState(next)
+    await saveLocalState(next, options.selectedId)
+    const active = await isLocalProfileActive(options.selectedId)
     if (active) await mihomoHotReloadConfig()
     for (const window of BrowserWindow.getAllWindows()) {
       window.webContents.send('localConfigUpdated')
@@ -248,8 +251,8 @@ export async function commitLocalState(
   } catch (error) {
     try {
       if (sharedChanged) await writeLocalSharedConfig(previousShared)
-      await saveLocalState(state)
-      if (active) await mihomoHotReloadConfig()
+      await saveLocalState(state, options.selectedId)
+      if (await isLocalProfileActive(options.selectedId)) await mihomoHotReloadConfig()
     } catch (restoreError) {
       return {
         ...result,

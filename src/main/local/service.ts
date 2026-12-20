@@ -309,10 +309,14 @@ export async function compileLocalRuntime(): Promise<LocalPreview> {
 }
 
 export async function getLocalRulesEditor(): Promise<LocalRuleEditor> {
-  const { draft } = await getLocalState()
+  return readSelectedRules()
+}
+export async function readSelectedRules(selectedId?: string): Promise<LocalRuleEditor> {
+  const { draft } = await getLocalState(selectedId)
   const preview = compileLocalConfig(await resolveLocalDraft(draft), await getSharedConfig())
   const subRules = parse(draft.modules['sub-rules'])
   return {
+    groups: readLocalGroups(draft).map((group) => String(group.name)),
     rules: readLocalRules(draft),
     ruleProviders: readLocalRuleProviders(draft),
     outbounds: preview.references.outbounds,
@@ -321,15 +325,26 @@ export async function getLocalRulesEditor(): Promise<LocalRuleEditor> {
 }
 
 export async function saveLocalRules(change: LocalRuleChange, expected: string[]): Promise<void> {
+  return writeSelectedRules(change, expected)
+}
+export async function writeSelectedRules(
+  change: LocalRuleChange,
+  expected: string[],
+  selectedId?: string
+): Promise<void> {
   await localWriteQueue.run(async () => {
     if (!isRecord(change) || !Array.isArray(expected)) throw new Error('规则参数无效')
-    const state = await getLocalState()
-    const result = await commitLocalState(state, {
-      ...state,
-      revision: state.revision + 1,
-      draft: changeLocalRules(state.draft, change, expected),
-      published: changeLocalRules(state.published, change, expected)
-    })
+    const state = await getLocalState(selectedId)
+    const result = await commitLocalState(
+      state,
+      {
+        ...state,
+        revision: state.revision + 1,
+        draft: changeLocalRules(state.draft, change, expected),
+        published: changeLocalRules(state.published, change, expected)
+      },
+      { selectedId }
+    )
     if (result.errors.length) throw new Error(result.errors.join('\n'))
   })
 }

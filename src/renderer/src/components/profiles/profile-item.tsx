@@ -34,6 +34,7 @@ import EditTunnelsModal from './edit-tunnels-modal'
 import EditInfoModal from './edit-info-modal'
 import EditFileModal from './edit-file-modal'
 import QrCodeModal from './qr-code-modal'
+import ProfileRulesModal from './profile-rules-modal'
 import ProfileCardContent from './profile-card-content'
 
 interface Props {
@@ -69,6 +70,7 @@ const ProfileItem: React.FC<Props> = (props) => {
   } = props
   const [updating, setUpdating] = useState(false)
   const [openInfoEditor, setOpenInfoEditor] = useState(false)
+  const [openRules, setOpenRules] = useState(false)
   const [openFileEditor, setOpenFileEditor] = useState(false)
   const [openTunnelsEditor, setOpenTunnelsEditor] = useState(false)
   const [openQrCode, setOpenQrCode] = useState(false)
@@ -165,11 +167,22 @@ const ProfileItem: React.FC<Props> = (props) => {
         }
       )
     }
+    list.unshift({
+      key: 'profile-rules',
+      label: t('nav.rules'),
+      showDivider: true,
+      color: 'default',
+      className: ''
+    })
     return isSource ? list.filter((item) => item.key !== 'edit-tunnels') : list
   }, [info, t, isSource])
 
   const onMenuAction = async (key: Key): Promise<void> => {
     switch (key) {
+      case 'profile-rules': {
+        setOpenRules(true)
+        break
+      }
       case 'edit-info': {
         setOpenInfoEditor(true)
         break
@@ -274,6 +287,14 @@ const ProfileItem: React.FC<Props> = (props) => {
         zIndex: isDragging ? 'calc(infinity)' : undefined
       }}
     >
+      {openRules && (
+        <ProfileRulesModal
+          id={info.id}
+          name={info.name}
+          source={isSource}
+          onClose={() => setOpenRules(false)}
+        />
+      )}
       {openFileEditor && <EditFileModal id={info.id} onClose={() => setOpenFileEditor(false)} />}
       {openLocalNodes && (
         <Modal
@@ -379,7 +400,13 @@ const ProfileItem: React.FC<Props> = (props) => {
 
                 <Dropdown isOpen={dropdownOpen} onOpenChange={setDropdownOpen}>
                   <DropdownTrigger>
-                    <Button isIconOnly size="sm" variant="light" color="default">
+                    <Button
+                      aria-label={info.name + ' · 更多'}
+                      isIconOnly
+                      size="sm"
+                      variant="light"
+                      color="default"
+                    >
                       <IoMdMore
                         color="default"
                         className={`text-[24px] ${isCurrent ? 'text-primary-foreground' : 'text-foreground'}`}
