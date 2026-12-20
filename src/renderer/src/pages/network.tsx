@@ -451,6 +451,11 @@ const IPPage: React.FC = () => {
     }
   }, [])
 
+  const visibleExits = exitKeys.filter(
+    (key) => key === 'public' || key === 'google' || key === 'local' || exits[key]
+  )
+  const threeColumns = visibleExits.length === 3 || visibleExits.length === 6
+
   const handleCopy = useCallback(() => {
     if (!ipInfo?.ip) return
     navigator.clipboard.writeText(ipInfo.ip)
@@ -514,12 +519,12 @@ const IPPage: React.FC = () => {
                   </div>
 
                   {!legacy && (
-                    <div className="mb-4">
-                      <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2">
-                        {exitKeys.map((key) => {
+                    <div className="@container mb-4">
+                      <div
+                        className={`grid auto-rows-fr grid-cols-1 gap-2.5 @min-[300px]:grid-cols-2 ${threeColumns ? '@min-[480px]:grid-cols-3' : ''}`}
+                      >
+                        {visibleExits.map((key) => {
                           const route = exits[key]
-                          if (!route && key !== 'local' && key !== 'public' && key !== 'google')
-                            return null
                           const info = parsed(route)
                           const manual = key === 'local' && !includeLocal
                           return (
@@ -538,12 +543,12 @@ const IPPage: React.FC = () => {
                                   void fetchIP(provider, true)
                                 }
                               }}
-                              className={`min-w-0 rounded-xl border px-3 py-2.5 text-left transition-colors ${key === selected ? 'border-primary/60 bg-primary/15' : 'border-foreground/10 bg-foreground/[0.03] hover:bg-foreground/10'}`}
+                              className={`flex min-w-0 flex-col justify-center rounded-xl border px-3.5 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${key === selected ? 'border-primary/60 bg-primary/15' : 'border-foreground/10 bg-foreground/[0.03] hover:bg-foreground/10'}`}
                             >
-                              <div className="truncate text-xs font-medium text-foreground/70">
+                              <div className="w-full truncate text-xs font-medium text-foreground/70">
                                 {t('network.exits.' + key)}
                               </div>
-                              <div className="my-1 flex min-h-6 items-center gap-1.5 text-sm font-semibold">
+                              <div className="my-1 flex min-h-6 w-full items-center gap-2 text-sm font-semibold">
                                 {info && <CountryFlag code={info.countryCode} />}
                                 <span className="truncate">
                                   {manual
@@ -555,7 +560,7 @@ const IPPage: React.FC = () => {
                                         t('network.exits.failed')}
                                 </span>
                               </div>
-                              <div className="truncate text-xs text-foreground/60">
+                              <div className="w-full truncate text-xs text-foreground/60">
                                 {manual
                                   ? t('network.exits.optional')
                                   : key === 'local'

@@ -4,13 +4,13 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 
 ## 下载与安装
 
-[**v2.6.1 正式版**](https://github.com/zxa1one/clash-zxa/releases/tag/v2.6.1) · [与 v2.3.1 对比](https://github.com/zxa1one/clash-zxa/compare/v2.3.1...v2.6.1) · [更新记录](#更新记录)
+[**v2.6.2 正式版**](https://github.com/zxa1one/clash-zxa/releases/tag/v2.6.2) · [与 v2.6.1 对比](https://github.com/zxa1one/clash-zxa/compare/v2.6.1...v2.6.2) · [更新记录](#更新记录)
 
 | 系统                            | 安装包                                                                                                                                                                                                                  |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS 12 及以上 · Apple Silicon | [DMG 镜像](https://github.com/zxa1one/clash-zxa/releases/download/v2.6.1/clash-zxa-macos-2.6.1-arm64.dmg) · [PKG 安装包](https://github.com/zxa1one/clash-zxa/releases/download/v2.6.1/clash-zxa-macos-2.6.1-arm64.pkg) |
-| Windows x64                     | [EXE 安装程序](https://github.com/zxa1one/clash-zxa/releases/download/v2.6.1/clash-zxa-windows-2.6.1-x64-setup.exe)                                                                                                     |
-| Linux amd64                     | [DEB 安装包](https://github.com/zxa1one/clash-zxa/releases/download/v2.6.1/clash-zxa-linux-2.6.1-amd64.deb)                                                                                                             |
+| macOS 12 及以上 · Apple Silicon | [DMG 镜像](https://github.com/zxa1one/clash-zxa/releases/download/v2.6.2/clash-zxa-macos-2.6.2-arm64.dmg) · [PKG 安装包](https://github.com/zxa1one/clash-zxa/releases/download/v2.6.2/clash-zxa-macos-2.6.2-arm64.pkg) |
+| Windows x64                     | [EXE 安装程序](https://github.com/zxa1one/clash-zxa/releases/download/v2.6.2/clash-zxa-windows-2.6.2-x64-setup.exe)                                                                                                     |
+| Linux amd64                     | [DEB 安装包](https://github.com/zxa1one/clash-zxa/releases/download/v2.6.2/clash-zxa-linux-2.6.2-amd64.deb)                                                                                                             |
 
 **升级前**，请等当前上传和流式会话结束，再退出旧版。升级会重启代理服务。安装包不包含订阅、节点凭据或个人规则。
 
@@ -22,23 +22,24 @@ Clash ZXA 是基于 [Clash Party 2.0.5](https://github.com/mihomo-party-org/clas
 在下载目录中运行 `shasum -a 256 文件名`，将结果与对应行对照。
 
 ```text
-5c46e7bfd0bdcf55b2840faabeec46ef2abad6a9424972de3829555eda4a32ac  clash-zxa-macos-2.6.1-arm64.pkg
-66bed297038e303c635edd0dc616a3359db37fffe7087e19a23a01687cfd09a7  clash-zxa-macos-2.6.1-arm64.dmg
+58b349ecd03cd3e080961bcbda0103b3300ba5abec4a89b2237217a1dce0c3ca  clash-zxa-macos-2.6.2-arm64.pkg
+2aafc3a93ef1d94182720aac905d2bf5ab3da281e030c7af29e27eb332b6778b  clash-zxa-macos-2.6.2-arm64.dmg
 ```
 
 </details>
 
-## v2.6.1 使用指南
+## v2.6.2 使用指南
 
-| 想做什么                 | 在哪里操作                                                                                                                          |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 看自动组实际走的节点     | 打开「网络 → 代理组」。兼容的射手座配置显示公共代理、Google AI、AI 中转三个主组，熊猫保留六个常用组。可在「显示设置」中查看隐藏组。 |
-| 核对不同分流的出口       | 打开「网络 → 网络信息 → 出口对照」，选择线路查看结果。应用先核对实际策略链。IP 默认隐藏，本地直连只在点击后查询。                   |
-| 查看或修改某个订阅的规则 | 打开「订阅管理」，点击订阅卡片的「⋯ → 规则」。可搜索、导入、导出主规则，无需先切换订阅。覆盖前请核对订阅名和规则条数。              |
+| 想做什么                 | 在哪里操作                                                                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 看自动组实际走的节点     | 打开「网络 → 代理组」。兼容的射手座配置显示公共代理、Google AI、Zrouter 专线三个主组，熊猫保留六个常用组。可在「显示设置」中查看隐藏组。 |
+| 恢复公共代理自动选路     | 展开「公共代理」，点击首项「♻️ 自动选择」。调整显示顺序不会切换节点。                                                                    |
+| 核对不同分流的出口       | 打开「网络 → 网络信息 → 出口对照」，选择线路查看结果。应用先核对实际策略链。IP 默认隐藏，本地直连只在点击后查询。                        |
+| 查看或修改某个订阅的规则 | 打开「订阅管理」，点击订阅卡片的「⋯ → 规则」。可搜索、导入、导出主规则，无需先切换订阅。覆盖前请核对订阅名和规则条数。                   |
 
 ### macOS 的自动选路与恢复
 
-Apple Silicon 安装包随附 ZXA 稳定核心 `v1.19.34-zxa.2.6.0`，客户端版本为 **2.6.1**。Windows 和 Linux 使用常规 Mihomo 核心，支持客户端的规则管理、代理组展示和出口查询。
+Apple Silicon 安装包随附 ZXA 稳定核心 `v1.19.34-zxa.2.6.0`，客户端版本为 **2.6.2**。Windows 和 Linux 使用常规 Mihomo 核心，支持客户端的规则管理、代理组展示和出口查询。
 
 - **减少出口变化**。部分 TUIC 节点最多复用已验证入口 15 分钟。换网、重新加载配置或握手失败时会重新选择入口。服务商仍可能分配其他出口 IP。
 - **核对 Google AI 地区**。在兼容的自动组中，客户端通过代理访问 Cloudflare 和 Google 公开页面。只有连续两次确认地区不符，且另有健康、地区相符的线路时，才因地区差异调整新连接。外层手选节点保持不变。
@@ -70,6 +71,13 @@ Apple Silicon 安装包随附 ZXA 稳定核心 `v1.19.34-zxa.2.6.0`，客户端�
 项目代码沿用 [GPL-3.0 许可证](LICENSE)。派蒙图标取自[《原神》国区 App Store 页面](https://apps.apple.com/cn/app/id1467190251)，相关图标及商标权利归原权利人所有。本项目与米哈游无隶属关系。
 
 ## 更新记录
+
+### v2.6.2 · 2026-12-21 01:26（北京时间）
+
+- 展开「公共代理」即可在第一项看到「自动选择」和当前节点。按延迟或名称排序时仍然置顶，手选状态保持不变。
+- 「网络信息」的四张出口卡片改为两行两列，卡片等宽等高，极窄窗口改用单列。
+- 将内置的「AI 中转」改名为「Zrouter 专线」，出口对照和代理组使用同一名称。原有域名分流保持不变。
+- 射手座的 Google AI 自动组声明仅使用已核验候选时，开启 TCP 备用也不会额外加入名单外的节点。
 
 ### v2.6.1 · 2026-12-20 22:40（北京时间）
 

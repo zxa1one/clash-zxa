@@ -12,7 +12,7 @@ const pandaWorld = '🌍 国外网站'
 
 const labels = new Map([
   [exitRoutes.google.policy, 'Google AI'],
-  [relayGroup, '🧠 AI 中转'],
+  [relayGroup, relayGroup],
   [exitRoutes.public.policy, '🚀 公共代理'],
   [pandaWorld, '🌍 公共代理']
 ])

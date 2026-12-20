@@ -108,6 +108,13 @@ describe('subscription stability', () => {
         expect(p['proxy-groups'][n].proxies?.includes(tcpBackup)).toBe(!Object.keys(change).length)
     }
   })
+  it('does not inject an unverified TCP backup into a vetted Google group', () => {
+    const p = sample()
+    p['proxy-groups'][2]['zxa-verified-only'] = true
+    applyStability(p, true)
+    expect(p['proxy-groups'][2].proxies).toEqual([jp])
+    expect(p['proxy-groups'][3].proxies).toContain(tcpBackup)
+  })
   it('keeps old switch choices and decouples node changes from mode changes', () => {
     expect(switchPolicy({ autoCloseConnection: false })).toBe('keep')
     expect(switchPolicy({ autoCloseConnection: true, autoCloseConnectionOnlyGroup: true })).toBe(

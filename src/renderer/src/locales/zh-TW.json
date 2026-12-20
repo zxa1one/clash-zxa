@@ -386,7 +386,7 @@
   "network.exits.provider": "檢測服務",
   "network.exits.local": "本機直連",
   "network.exits.public": "公共代理",
-  "network.exits.relay": "AI 中轉",
+  "network.exits.relay": "Zrouter 專線",
   "network.exits.chat": "ChatGPT 與 Claude",
   "network.exits.media": "影片與下載",
   "network.exits.home": "家寬與原生 IP",

@@ -375,7 +375,7 @@
   "network.exits.provider": "سرویس بررسی",
   "network.exits.local": "مستقیم",
   "network.exits.public": "پروکسی",
-  "network.exits.relay": "رله هوش مصنوعی",
+  "network.exits.relay": "Zrouter",
   "network.exits.chat": "ChatGPT و Claude",
   "network.exits.media": "ویدیو و دانلود",
   "network.exits.home": "آی‌پی خانگی",

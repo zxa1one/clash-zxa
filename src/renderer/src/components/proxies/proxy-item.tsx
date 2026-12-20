@@ -1,4 +1,5 @@
 import { Button, Card, CardBody } from '@heroui/react'
+import { isPublicAuto } from '@renderer/utils/public-auto'
 import { mihomoUnfixedProxy } from '@renderer/utils/ipc'
 import React, { useMemo, useState, useCallback } from 'react'
 import { FaMapPin } from 'react-icons/fa6'
@@ -55,21 +56,23 @@ const ProxyItemBase: React.FC<Props> = (props) => {
 
   const isLoading = loading || isGroupTesting
   const label =
-    group.view &&
-    'all' in proxy &&
-    [
-      publicAuto,
-      relayAuto,
-      googleAuto,
-      pandaGoogleAuto,
-      ...(group.name === exitRoutes.google.policy ? [] : [pandaLatency]),
-      '♻️ 自动选择 · 家宽原生',
-      '♻️ 自动选择 · 视频下载'
-    ].includes(proxy.name)
-      ? '♻️ ' + t('proxies.autoRoute') + ' · ' + proxy.now
-      : group.view && group.name === exitRoutes.google.policy && proxy.name === pandaLatency
-        ? t('proxies.pandaLatency')
-        : proxy.name
+    'all' in proxy && isPublicAuto(group.name, proxy)
+      ? publicAuto + ' · ' + proxy.now
+      : group.view &&
+          'all' in proxy &&
+          [
+            publicAuto,
+            relayAuto,
+            googleAuto,
+            pandaGoogleAuto,
+            ...(group.name === exitRoutes.google.policy ? [] : [pandaLatency]),
+            '♻️ 自动选择 · 家宽原生',
+            '♻️ 自动选择 · 视频下载'
+          ].includes(proxy.name)
+        ? '♻️ ' + t('proxies.autoRoute') + ' · ' + proxy.now
+        : group.view && group.name === exitRoutes.google.policy && proxy.name === pandaLatency
+          ? t('proxies.pandaLatency')
+          : proxy.name
 
   const delayText = useMemo(() => {
     if (delay === -1) return t('proxies.delay.test')

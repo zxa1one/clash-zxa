@@ -37,6 +37,8 @@ describe('compact proxy groups', () => {
       preferred: 'other',
       region: 'match'
     })
+    expect(result[2].view?.name).toBe('Zrouter 专线')
+    expect(result[2].name).toBe(exitRoutes.relay.policy)
     expect(result[1].now).toBe(googleAuto)
     expect(groupView(groups, proxies, false)).toBe(groups)
     expect(groups[2].view).toBeUndefined()

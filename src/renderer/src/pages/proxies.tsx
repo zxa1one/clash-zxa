@@ -44,6 +44,7 @@ import ProxyItem from '@renderer/components/proxies/proxy-item'
 import { IoIosArrowBack } from 'react-icons/io'
 import { useGroups } from '@renderer/hooks/use-groups'
 import CollapseInput from '@renderer/components/base/collapse-input'
+import { publicAutoFirst } from '@renderer/utils/public-auto'
 import { includesIgnoreCase } from '@renderer/utils/includes'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
 import { useTranslation } from 'react-i18next'
@@ -357,7 +358,7 @@ const Proxies: React.FC = () => {
           }
           return true
         })
-        const sorted = sortProxies(filtered, proxyDisplayOrder)
+        const sorted = publicAutoFirst(group.name, sortProxies(filtered, proxyDisplayOrder))
         const count = Math.ceil(sorted.length / cols)
         groupCounts.push(count)
         allProxies.push(sorted)

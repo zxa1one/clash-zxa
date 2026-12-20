@@ -120,7 +120,8 @@ export function applyStability(profile: StabilityProfile, allowTCP = false): str
     return pool(names)
   }
   if (google && patchable(google)) {
-    const names = addBackup(pool(google.proxies ?? []))
+    const selected = pool(google.proxies ?? [])
+    const names = google['zxa-verified-only'] === true ? selected : addBackup(selected)
     Object.assign(google, {
       'zxa-google-ai': names.length > 0 && names.length <= 5,
       'zxa-exit-check':

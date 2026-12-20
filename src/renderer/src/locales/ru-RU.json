@@ -377,7 +377,7 @@
   "network.exits.provider": "Сервис проверки",
   "network.exits.local": "Напрямую",
   "network.exits.public": "Прокси",
-  "network.exits.relay": "Ретранслятор ИИ",
+  "network.exits.relay": "Zrouter",
   "network.exits.chat": "ChatGPT и Claude",
   "network.exits.media": "Видео и загрузки",
   "network.exits.home": "Домашний IP",

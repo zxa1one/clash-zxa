@@ -386,7 +386,7 @@
   "network.exits.provider": "Lookup service",
   "network.exits.local": "Direct",
   "network.exits.public": "Main proxy",
-  "network.exits.relay": "AI relay",
+  "network.exits.relay": "Zrouter",
   "network.exits.chat": "ChatGPT & Claude",
   "network.exits.media": "Video & downloads",
   "network.exits.home": "Residential IP",
